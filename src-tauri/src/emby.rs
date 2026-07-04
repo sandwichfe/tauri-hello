@@ -85,27 +85,63 @@ pub async fn emby_get_library_items(
     access_token: String,
     start_index: i64,
     limit: i64,
+    item_type: Option<String>,
+    search_term: Option<String>,
+    production_year: Option<i64>,
+    sort_by: Option<String>,
+    sort_order: Option<String>,
 ) -> Result<Value, String> {
     let server_url = normalize_server_url(&server_url);
     let client = Client::new();
     let url = format!("{}/emby/Users/{}/Items", server_url, user_id);
     let safe_start_index = start_index.max(0).to_string();
     let safe_limit = limit.clamp(1, 100).to_string();
+    let include_item_types = match item_type.as_deref() {
+        Some("Movie") => "Movie",
+        Some("Series") => "Series",
+        Some("Video") => "Video",
+        _ => "Movie,Series,Video",
+    };
+    let safe_sort_by = match sort_by.as_deref() {
+        Some("DateCreated") => "DateCreated",
+        Some("PremiereDate") => "PremiereDate",
+        Some("CommunityRating") => "CommunityRating",
+        _ => "SortName",
+    };
+    let safe_sort_order = match sort_order.as_deref() {
+        Some("Descending") => "Descending",
+        _ => "Ascending",
+    };
+    let trimmed_search_term = search_term.unwrap_or_default().trim().to_string();
+    let safe_production_year = production_year.filter(|year| (1900..=2100).contains(year));
+    let mut query = vec![
+        ("ParentId", library_id),
+        ("Recursive", "true".to_string()),
+        ("IncludeItemTypes", include_item_types.to_string()),
+        (
+            "Fields",
+            "ProductionYear,PrimaryImageAspectRatio,PremiereDate,DateCreated,CommunityRating"
+                .to_string(),
+        ),
+        ("SortBy", safe_sort_by.to_string()),
+        ("SortOrder", safe_sort_order.to_string()),
+        ("StartIndex", safe_start_index),
+        ("Limit", safe_limit),
+    ];
 
-    // 按前端滚动位置分页拉取，避免一次性加载大型媒体库。
+    if !trimmed_search_term.is_empty() {
+        query.push(("SearchTerm", trimmed_search_term));
+    }
+
+    if let Some(year) = safe_production_year {
+        query.push(("Years", year.to_string()));
+    }
+
+    // 按前端筛选、排序和滚动位置分页拉取，避免一次性加载大型媒体库。
     let response = client
         .get(url)
         .header("X-Emby-Token", access_token)
-        .query(&[
-            ("ParentId", library_id.as_str()),
-            ("Recursive", "true"),
-            ("IncludeItemTypes", "Movie,Series,Video"),
-            ("Fields", "ProductionYear,PrimaryImageAspectRatio"),
-            ("SortBy", "SortName"),
-            ("SortOrder", "Ascending"),
-            ("StartIndex", safe_start_index.as_str()),
-            ("Limit", safe_limit.as_str()),
-        ])
+        .query(&query)
         .send()
         .await
         .map_err(request_error)?;

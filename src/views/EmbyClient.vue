@@ -34,6 +34,7 @@ interface EmbyListResponse {
 const serverUrl = ref('http://192.168.31.27:8096');
 const username = ref('');
 const password = ref('');
+const rememberPassword = ref(false);
 
 const accessToken = ref('');
 const userId = ref('');
@@ -54,6 +55,32 @@ const errorMessage = ref('');
 let posterLoadVersion = 0;
 const pageSize = 50;
 const mediaTotalCount = ref(0);
+const savedLoginKey = 'emby-client-login';
+
+const mediaTypeFilter = ref('');
+const searchKeyword = ref('');
+const productionYearFilter = ref<number>();
+const sortBy = ref('SortName');
+const sortOrder = ref('Ascending');
+
+const mediaTypeOptions = [
+  { label: '全部类型', value: '' },
+  { label: '电影', value: 'Movie' },
+  { label: '剧集', value: 'Series' },
+  { label: '视频', value: 'Video' },
+];
+
+const sortByOptions = [
+  { label: '标题', value: 'SortName' },
+  { label: '添加日期', value: 'DateCreated' },
+  { label: '发行日期', value: 'PremiereDate' },
+  { label: '评分', value: 'CommunityRating' },
+];
+
+const sortOrderOptions = [
+  { label: '升序', value: 'Ascending' },
+  { label: '降序', value: 'Descending' },
+];
 
 const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
 const activeLibrary = computed(() => libraries.value.find((item) => item.Id === activeLibraryId.value));
@@ -72,6 +99,55 @@ const hasPrimaryImage = (item: EmbyItem) => Boolean(item.ImageTags?.Primary || i
 const getErrorText = (error: unknown) => {
   if (error instanceof Error) return error.message;
   return String(error || '未知错误');
+};
+
+// 记住密码只保存在本机 localStorage，方便下次打开页面时自动回填。
+const restoreSavedLogin = () => {
+  try {
+    const savedLogin = window.localStorage.getItem(savedLoginKey);
+    if (!savedLogin) return;
+
+    const parsedLogin = JSON.parse(savedLogin) as {
+      serverUrl?: string;
+      username?: string;
+      password?: string;
+      rememberPassword?: boolean;
+    };
+    serverUrl.value = parsedLogin.serverUrl || serverUrl.value;
+    username.value = parsedLogin.username || '';
+    password.value = parsedLogin.password || '';
+    rememberPassword.value = Boolean(parsedLogin.rememberPassword);
+  } catch {
+    window.localStorage.removeItem(savedLoginKey);
+  }
+};
+
+// 登录成功后再写入密码，避免把输错的密码持久化到本机。
+const saveLoginPreference = () => {
+  try {
+    if (!rememberPassword.value) {
+      window.localStorage.removeItem(savedLoginKey);
+      return;
+    }
+
+    window.localStorage.setItem(
+      savedLoginKey,
+      JSON.stringify({
+        serverUrl: normalizedServerUrl(),
+        username: username.value.trim(),
+        password: password.value,
+        rememberPassword: true,
+      }),
+    );
+  } catch {
+    ElMessage.warning('记住密码保存失败，请检查本机存储权限');
+  }
+};
+
+const handleRememberPasswordChange = (checked: string | number | boolean) => {
+  if (!checked) {
+    window.localStorage.removeItem(savedLoginKey);
+  }
 };
 
 // 登录成功后立即加载媒体库，并默认进入第一个媒体库。
@@ -97,7 +173,10 @@ const handleLogin = async () => {
     accessToken.value = result.AccessToken;
     userId.value = result.User.Id;
     currentUserName.value = result.User.Name || username.value.trim();
-    password.value = '';
+    saveLoginPreference();
+    if (!rememberPassword.value) {
+      password.value = '';
+    }
     ElMessage.success('Emby 登录成功');
     await loadLibraries();
   } catch (error) {
@@ -191,6 +270,11 @@ const loadMediaPage = async (reset = false) => {
       accessToken: accessToken.value,
       startIndex,
       limit: pageSize,
+      itemType: mediaTypeFilter.value,
+      searchTerm: searchKeyword.value.trim(),
+      productionYear: productionYearFilter.value,
+      sortBy: sortBy.value,
+      sortOrder: sortOrder.value,
     });
     if (currentVersion !== posterLoadVersion) {
       return;
@@ -213,6 +297,31 @@ const loadMediaPage = async (reset = false) => {
       loadNextPageIfViewportNotFilled();
     }
   }
+};
+
+// 筛选或排序变化时重置分页和海报状态，从第一页重新拉取。
+const reloadMediaByQuery = async () => {
+  if (!activeLibraryId.value || itemLoading.value || pageLoading.value) {
+    return;
+  }
+
+  resetMediaState();
+  errorMessage.value = '';
+  posterLoadVersion += 1;
+  await nextTick();
+  if (mediaScrollRef.value) {
+    mediaScrollRef.value.scrollTop = 0;
+  }
+  await loadMediaPage(true);
+};
+
+const resetMediaQuery = async () => {
+  mediaTypeFilter.value = '';
+  searchKeyword.value = '';
+  productionYearFilter.value = undefined;
+  sortBy.value = 'SortName';
+  sortOrder.value = 'Ascending';
+  await reloadMediaByQuery();
 };
 
 const refreshCurrentLibrary = async () => {
@@ -276,6 +385,8 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
     posterLoading.value = false;
   }
 };
+
+restoreSavedLogin();
 </script>
 
 <template>
@@ -294,6 +405,13 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
             :disabled="loginLoading"
             @keyup.enter="handleLogin"
           />
+          <el-checkbox
+            v-model="rememberPassword"
+            :disabled="loginLoading"
+            @change="handleRememberPasswordChange"
+          >
+            记住密码
+          </el-checkbox>
           <el-button type="primary" :loading="loginLoading" :disabled="loginLoading" @click="handleLogin">
             登录 Emby
           </el-button>
@@ -343,6 +461,76 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
               @click="refreshCurrentLibrary"
             />
           </el-tooltip>
+        </div>
+
+        <div class="media-query-bar">
+          <el-input
+            v-model="searchKeyword"
+            class="query-keyword"
+            placeholder="搜索标题"
+            clearable
+            :disabled="itemLoading || pageLoading || !activeLibraryId"
+            @keyup.enter="reloadMediaByQuery"
+            @clear="reloadMediaByQuery"
+          />
+          <el-select
+            v-model="mediaTypeFilter"
+            class="query-select"
+            placeholder="类型"
+            :disabled="itemLoading || pageLoading || !activeLibraryId"
+            @change="reloadMediaByQuery"
+          >
+            <el-option
+              v-for="option in mediaTypeOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+          <el-input-number
+            v-model="productionYearFilter"
+            class="query-year"
+            placeholder="年份"
+            controls-position="right"
+            :min="1900"
+            :max="2100"
+            :disabled="itemLoading || pageLoading || !activeLibraryId"
+            @change="reloadMediaByQuery"
+          />
+          <el-select
+            v-model="sortBy"
+            class="query-select"
+            placeholder="排序"
+            :disabled="itemLoading || pageLoading || !activeLibraryId"
+            @change="reloadMediaByQuery"
+          >
+            <el-option
+              v-for="option in sortByOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+          <el-select
+            v-model="sortOrder"
+            class="query-order"
+            placeholder="顺序"
+            :disabled="itemLoading || pageLoading || !activeLibraryId"
+            @change="reloadMediaByQuery"
+          >
+            <el-option
+              v-for="option in sortOrderOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+          <el-button :disabled="itemLoading || pageLoading || !activeLibraryId" @click="reloadMediaByQuery">
+            筛选
+          </el-button>
+          <el-button :disabled="itemLoading || pageLoading || !activeLibraryId" @click="resetMediaQuery">
+            重置
+          </el-button>
         </div>
 
         <div v-if="itemLoading" class="state-box">媒体列表加载中...</div>
@@ -539,6 +727,33 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
   color: #909399;
 }
 
+.media-query-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #ebeef5;
+  background: #fafbfc;
+}
+
+.query-keyword {
+  width: 210px;
+}
+
+.query-select {
+  width: 128px;
+}
+
+.query-year {
+  width: 132px;
+}
+
+.query-order {
+  width: 104px;
+}
+
 .state-box {
   margin: 18px;
   padding: 18px;
@@ -645,6 +860,17 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
     gap: 14px 12px;
     padding: 14px;
+  }
+
+  .media-query-bar {
+    padding: 12px 14px;
+  }
+
+  .query-keyword,
+  .query-select,
+  .query-year,
+  .query-order {
+    width: 100%;
   }
 }
 </style>
