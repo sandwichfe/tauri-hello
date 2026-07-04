@@ -564,6 +564,8 @@ restoreSavedLogin();
 <style scoped>
 .emby-client {
   height: 100%;
+  min-height: 0;
+  overflow: hidden; /* 页面根容器不参与滚动，只让内部列表区域滚动。 */
   color: #1f2937;
   background: #fff;
 }
@@ -612,6 +614,7 @@ restoreSavedLogin();
   height: 100%;
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
+  box-sizing: border-box; /* 避免顶部边框叠加到 100% 高度外触发页面级滚动条。 */
   overflow: hidden;
   border-top: 1px solid #ebeef5;
 }
