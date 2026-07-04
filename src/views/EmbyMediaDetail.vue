@@ -142,6 +142,14 @@ const detailLoading = ref(false);
 const detailImageLoading = ref(false);
 const detailErrorMessage = ref('');
 let detailLoadVersion = 0;
+let preventSimilarClick = false;
+
+const horizontalDragState = {
+  target: null as HTMLElement | null,
+  startX: 0,
+  scrollLeft: 0,
+  moved: false,
+};
 
 const activeMediaSource = computed(() => detailItem.value?.MediaSources?.[0]);
 const videoStreams = computed(() => activeMediaSource.value?.MediaStreams?.filter((stream) => stream.Type === 'Video') || []);
@@ -460,6 +468,12 @@ const openSimilarDetail = (item: EmbyItem) => {
   void loadMediaDetail(item.Id);
 };
 
+const handleSimilarClick = (item: EmbyItem) => {
+  // Avoid opening a similar item when mouse drag ends with a click event.
+  if (preventSimilarClick) return;
+  openSimilarDetail(item);
+};
+
 watch(
   () => props.itemId,
   (itemId) => {
@@ -469,6 +483,48 @@ watch(
   { immediate: true },
 );
 
+// 横向列表鼠标拖拽滚动
+// Horizontal lists render after async detail data, so template events keep drag ready.
+const startHorizontalDrag = (event: MouseEvent) => {
+  if (event.button !== 0) return;
+  const target = event.currentTarget as HTMLElement;
+  horizontalDragState.target = target;
+  horizontalDragState.startX = event.pageX;
+  horizontalDragState.scrollLeft = target.scrollLeft;
+  horizontalDragState.moved = false;
+  target.classList.add('dragging');
+};
+
+const moveHorizontalDrag = (event: MouseEvent) => {
+  const target = horizontalDragState.target;
+  if (!target || event.currentTarget !== target) return;
+
+  const walk = event.pageX - horizontalDragState.startX;
+  if (Math.abs(walk) > 3) {
+    horizontalDragState.moved = true;
+    event.preventDefault();
+  }
+  target.scrollLeft = horizontalDragState.scrollLeft - walk;
+};
+
+const stopHorizontalDrag = () => {
+  const target = horizontalDragState.target;
+  if (!target) return;
+
+  target.classList.remove('dragging');
+  if (horizontalDragState.moved) {
+    preventSimilarClick = true;
+    window.setTimeout(() => {
+      preventSimilarClick = false;
+    });
+  }
+
+  horizontalDragState.target = null;
+  horizontalDragState.startX = 0;
+  horizontalDragState.scrollLeft = 0;
+  horizontalDragState.moved = false;
+};
+
 // 组件卸载时让未完成的异步图片加载失效，避免返回列表后继续写入旧状态。
 onUnmounted(() => {
   detailLoadVersion += 1;
@@ -476,7 +532,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="detail-view">
+  <div ref="detailScrollRef" class="detail-view">
     <div
       class="detail-hero"
       :style="detailBackgroundImage ? { backgroundImage: `url(${detailBackgroundImage})` } : undefined"
@@ -514,14 +570,20 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-if="detailItem" ref="detailScrollRef" class="detail-scroll">
+    <div v-if="detailItem" class="detail-scroll">
       <section v-if="detailImageRefs.length > 0" class="detail-section">
         <div class="section-title">
           <el-icon><Picture /></el-icon>
           <h3>影片图片与艺术图</h3>
           <span v-if="detailImageLoading">加载中...</span>
         </div>
-        <div class="horizontal-list artwork-list">
+        <div
+          class="horizontal-list artwork-list"
+          @mousedown="startHorizontalDrag"
+          @mousemove="moveHorizontalDrag"
+          @mouseup="stopHorizontalDrag"
+          @mouseleave="stopHorizontalDrag"
+        >
           <div v-for="image in detailImageRefs" :key="image.key" class="artwork-card">
             <img v-if="detailImageMap[image.key]" :src="detailImageMap[image.key]" :alt="image.label" loading="lazy" />
             <div v-else class="poster-placeholder"><el-icon><Picture /></el-icon></div>
@@ -535,7 +597,13 @@ onUnmounted(() => {
           <el-icon><User /></el-icon>
           <h3>演职人员</h3>
         </div>
-        <div class="horizontal-list cast-list">
+        <div
+          class="horizontal-list cast-list"
+          @mousedown="startHorizontalDrag"
+          @mousemove="moveHorizontalDrag"
+          @mouseup="stopHorizontalDrag"
+          @mouseleave="stopHorizontalDrag"
+        >
           <div v-for="person in castPeople" :key="person.Id || person.Name" class="cast-card">
             <div class="cast-avatar">
               <img v-if="person.Id && personImageMap[person.Id]" :src="personImageMap[person.Id]" :alt="person.Name" loading="lazy" />
@@ -552,13 +620,19 @@ onUnmounted(() => {
           <el-icon><CollectionTag /></el-icon>
           <h3>更多类似</h3>
         </div>
-        <div class="horizontal-list similar-list">
+        <div
+          class="horizontal-list similar-list"
+          @mousedown="startHorizontalDrag"
+          @mousemove="moveHorizontalDrag"
+          @mouseup="stopHorizontalDrag"
+          @mouseleave="stopHorizontalDrag"
+        >
           <button
             v-for="item in similarItems"
             :key="item.Id"
             class="similar-card"
             type="button"
-            @click="openSimilarDetail(item)"
+            @click="handleSimilarClick(item)"
           >
             <div class="similar-poster">
               <img v-if="similarPosterMap[item.Id]" :src="similarPosterMap[item.Id]" :alt="item.Name" loading="lazy" />
@@ -633,10 +707,12 @@ onUnmounted(() => {
 <style scoped>
 .detail-view {
   flex: 1;
+  height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto; /* 父级主区域隐藏溢出时，让详情页整体包含顶部区域一起纵向滚动。 */
   color: #f5f7fa;
   background: #101114;
 }
@@ -756,9 +832,7 @@ onUnmounted(() => {
 }
 
 .detail-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+  flex-shrink: 0;
   padding: 0 34px 34px;
   box-sizing: border-box;
 }
@@ -793,7 +867,25 @@ onUnmounted(() => {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 2px 0 10px;
-  scrollbar-width: thin;
+  scrollbar-width: none; /* Firefox */
+  cursor: grab;
+  user-select: none;
+}
+
+.horizontal-list::-webkit-scrollbar {
+  display: none; /* Chrome, Safari, Edge */
+}
+
+.horizontal-list:active {
+  cursor: grabbing;
+}
+
+.horizontal-list.dragging {
+  cursor: grabbing;
+}
+
+.horizontal-list img {
+  pointer-events: none; /* Keep image drag from interrupting horizontal list scrolling. */
 }
 
 .artwork-card,
@@ -868,11 +960,15 @@ onUnmounted(() => {
 
 .similar-card {
   flex: 0 0 148px;
+  width: 148px;
+  height: 262px;
   padding: 0;
   border: none;
   cursor: pointer;
   text-align: left;
   font: inherit;
+  background: transparent;
+  overflow: hidden;
 }
 
 .similar-card:focus-visible {
@@ -881,11 +977,18 @@ onUnmounted(() => {
 }
 
 .similar-poster {
-  width: 100%;
-  aspect-ratio: 2 / 3;
+  width: 148px;
+  height: 222px;
   overflow: hidden;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.similar-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .info-grid,
