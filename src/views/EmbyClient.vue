@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import { Folder, Picture, Refresh, VideoCamera } from '@element-plus/icons-vue';
@@ -43,18 +43,24 @@ const libraries = ref<EmbyItem[]>([]);
 const activeLibraryId = ref('');
 const mediaItems = ref<EmbyItem[]>([]);
 const posterMap = ref<Record<string, string>>({});
+const mediaScrollRef = ref<HTMLElement | null>(null);
 
 const loginLoading = ref(false);
 const libraryLoading = ref(false);
 const itemLoading = ref(false);
+const pageLoading = ref(false);
 const posterLoading = ref(false);
 const errorMessage = ref('');
 let posterLoadVersion = 0;
+const pageSize = 50;
+const mediaTotalCount = ref(0);
 
 const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
 const activeLibrary = computed(() => libraries.value.find((item) => item.Id === activeLibraryId.value));
+const hasMoreMedia = computed(() => mediaItems.value.length < mediaTotalCount.value);
 const mediaTotalText = computed(() => {
   if (itemLoading.value) return '加载中';
+  if (mediaTotalCount.value > 0) return `已加载 ${mediaItems.value.length} / ${mediaTotalCount.value} 项`;
   return `共 ${mediaItems.value.length} 项`;
 });
 
@@ -110,10 +116,17 @@ const handleLogout = () => {
   currentUserName.value = '';
   libraries.value = [];
   activeLibraryId.value = '';
+  resetMediaState();
+  errorMessage.value = '';
+};
+
+// 重置媒体分页数据，切换媒体库和刷新时都从第一页重新加载。
+const resetMediaState = () => {
   mediaItems.value = [];
+  mediaTotalCount.value = 0;
   posterMap.value = {};
   posterLoading.value = false;
-  errorMessage.value = '';
+  pageLoading.value = false;
 };
 
 const loadLibraries = async () => {
@@ -133,8 +146,7 @@ const loadLibraries = async () => {
       await selectLibrary(libraries.value[0].Id);
     } else {
       activeLibraryId.value = '';
-      mediaItems.value = [];
-      posterMap.value = {};
+      resetMediaState();
     }
   } catch (error) {
     errorMessage.value = getErrorText(error);
@@ -150,26 +162,44 @@ const selectLibrary = async (libraryId: string) => {
   }
 
   activeLibraryId.value = libraryId;
-  mediaItems.value = [];
-  posterMap.value = {};
-  posterLoading.value = false;
-  itemLoading.value = true;
+  resetMediaState();
   errorMessage.value = '';
   posterLoadVersion += 1;
+  await nextTick();
+  if (mediaScrollRef.value) {
+    mediaScrollRef.value.scrollTop = 0;
+  }
+  await loadMediaPage(true);
+};
+
+const loadMediaPage = async (reset = false) => {
+  if (!activeLibraryId.value || pageLoading.value || (!reset && !hasMoreMedia.value)) {
+    return;
+  }
+
   const currentVersion = posterLoadVersion;
+  const startIndex = reset ? 0 : mediaItems.value.length;
+  itemLoading.value = reset;
+  pageLoading.value = !reset;
+  errorMessage.value = '';
 
   try {
     const result = await invoke<EmbyListResponse>('emby_get_library_items', {
       serverUrl: normalizedServerUrl(),
       userId: userId.value,
-      libraryId,
+      libraryId: activeLibraryId.value,
       accessToken: accessToken.value,
+      startIndex,
+      limit: pageSize,
     });
     if (currentVersion !== posterLoadVersion) {
       return;
     }
-    mediaItems.value = result.Items || [];
-    void loadPosters(currentVersion);
+
+    const nextItems = result.Items || [];
+    mediaTotalCount.value = result.TotalRecordCount ?? (startIndex + nextItems.length);
+    mediaItems.value = reset ? nextItems : [...mediaItems.value, ...nextItems];
+    void loadPosters(nextItems, currentVersion);
   } catch (error) {
     if (currentVersion === posterLoadVersion) {
       errorMessage.value = getErrorText(error);
@@ -178,6 +208,9 @@ const selectLibrary = async (libraryId: string) => {
   } finally {
     if (currentVersion === posterLoadVersion) {
       itemLoading.value = false;
+      pageLoading.value = false;
+      await nextTick();
+      loadNextPageIfViewportNotFilled();
     }
   }
 };
@@ -190,9 +223,32 @@ const refreshCurrentLibrary = async () => {
   }
 };
 
+const handleMediaScroll = () => {
+  const el = mediaScrollRef.value;
+  if (!el || errorMessage.value || itemLoading.value || pageLoading.value || !hasMoreMedia.value) {
+    return;
+  }
+
+  // 距离底部较近时提前加载下一页，让滚动体验更顺滑。
+  const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+  if (distanceToBottom < 260) {
+    void loadMediaPage(false);
+  }
+};
+
+const loadNextPageIfViewportNotFilled = () => {
+  const el = mediaScrollRef.value;
+  if (!el || errorMessage.value || itemLoading.value || pageLoading.value || !hasMoreMedia.value) {
+    return;
+  }
+  if (el.scrollHeight <= el.clientHeight + 20) {
+    void loadMediaPage(false);
+  }
+};
+
 // 海报通过 Rust 下载到缓存目录，再用 asset 协议转成本地可访问地址。
-const loadPosters = async (version: number) => {
-  const items = mediaItems.value.filter(hasPrimaryImage);
+const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
+  const items = sourceItems.filter(hasPrimaryImage);
   if (items.length === 0) return;
 
   posterLoading.value = true;
@@ -281,7 +337,7 @@ const loadPosters = async (version: number) => {
           <el-tooltip content="刷新当前媒体库" placement="top">
             <el-button
               :icon="Refresh"
-              :disabled="itemLoading || !activeLibraryId"
+              :disabled="itemLoading || pageLoading || !activeLibraryId"
               :loading="itemLoading"
               circle
               @click="refreshCurrentLibrary"
@@ -290,22 +346,27 @@ const loadPosters = async (version: number) => {
         </div>
 
         <div v-if="itemLoading" class="state-box">媒体列表加载中...</div>
-        <div v-else-if="errorMessage" class="state-box error-state">{{ errorMessage }}</div>
+        <div v-else-if="errorMessage && mediaItems.length === 0" class="state-box error-state">{{ errorMessage }}</div>
         <el-empty v-else-if="mediaItems.length === 0" description="暂无媒体" />
-        <div v-else class="poster-grid">
-          <div v-for="item in mediaItems" :key="item.Id" class="media-card">
-            <div class="poster-box">
-              <img v-if="posterMap[item.Id]" :src="posterMap[item.Id]" :alt="item.Name" loading="lazy" />
-              <div v-else class="poster-placeholder">
-                <el-icon>
-                  <Picture v-if="hasPrimaryImage(item)" />
-                  <VideoCamera v-else />
-                </el-icon>
+        <div v-else ref="mediaScrollRef" class="poster-scroll" @scroll="handleMediaScroll">
+          <div class="poster-grid">
+            <div v-for="item in mediaItems" :key="item.Id" class="media-card">
+              <div class="poster-box">
+                <img v-if="posterMap[item.Id]" :src="posterMap[item.Id]" :alt="item.Name" loading="lazy" />
+                <div v-else class="poster-placeholder">
+                  <el-icon>
+                    <Picture v-if="hasPrimaryImage(item)" />
+                    <VideoCamera v-else />
+                  </el-icon>
+                </div>
               </div>
+              <div class="media-name" :title="item.Name">{{ item.Name }}</div>
+              <div class="media-year">{{ item.ProductionYear || '-' }}</div>
             </div>
-            <div class="media-name" :title="item.Name">{{ item.Name }}</div>
-            <div class="media-year">{{ item.ProductionYear || '-' }}</div>
           </div>
+          <div v-if="pageLoading" class="page-status">正在加载更多...</div>
+          <div v-else-if="errorMessage" class="page-status error-page-status">{{ errorMessage }}</div>
+          <div v-else-if="!hasMoreMedia && mediaItems.length > 0" class="page-status">已加载全部</div>
         </div>
       </main>
     </div>
@@ -494,10 +555,13 @@ const loadPosters = async (version: number) => {
   border-color: #fde2e2;
 }
 
-.poster-grid {
+.poster-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+.poster-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
   gap: 18px 16px;
@@ -552,6 +616,17 @@ const loadPosters = async (version: number) => {
   font-size: 12px;
   color: #909399;
   text-align: center;
+}
+
+.page-status {
+  padding: 0 18px 18px;
+  font-size: 13px;
+  color: #909399;
+  text-align: center;
+}
+
+.error-page-status {
+  color: #f56c6c;
 }
 
 @media (max-width: 720px) {
