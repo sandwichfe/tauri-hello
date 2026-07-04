@@ -83,64 +83,38 @@ pub async fn emby_get_library_items(
     user_id: String,
     library_id: String,
     access_token: String,
+    start_index: i64,
+    limit: i64,
 ) -> Result<Value, String> {
     let server_url = normalize_server_url(&server_url);
     let client = Client::new();
-    let mut all_items: Vec<Value> = Vec::new();
-    let mut start_index = 0;
-    let page_size = 200;
-    let mut total_count = 0;
+    let url = format!("{}/emby/Users/{}/Items", server_url, user_id);
+    let safe_start_index = start_index.max(0).to_string();
+    let safe_limit = limit.clamp(1, 100).to_string();
 
-    // 分页拉取媒体库内容，避免媒体较多时只拿到第一页。
-    loop {
-        let url = format!("{}/emby/Users/{}/Items", server_url, user_id);
-        let start_index_text = start_index.to_string();
-        let page_size_text = page_size.to_string();
-        let response = client
-            .get(url)
-            .header("X-Emby-Token", access_token.clone())
-            .query(&[
-                ("ParentId", library_id.as_str()),
-                ("Recursive", "true"),
-                ("IncludeItemTypes", "Movie,Series,Video"),
-                ("Fields", "ProductionYear,PrimaryImageAspectRatio"),
-                ("SortBy", "SortName"),
-                ("SortOrder", "Ascending"),
-                ("StartIndex", start_index_text.as_str()),
-                ("Limit", page_size_text.as_str()),
-            ])
-            .send()
-            .await
-            .map_err(request_error)?;
+    // 按前端滚动位置分页拉取，避免一次性加载大型媒体库。
+    let response = client
+        .get(url)
+        .header("X-Emby-Token", access_token)
+        .query(&[
+            ("ParentId", library_id.as_str()),
+            ("Recursive", "true"),
+            ("IncludeItemTypes", "Movie,Series,Video"),
+            ("Fields", "ProductionYear,PrimaryImageAspectRatio"),
+            ("SortBy", "SortName"),
+            ("SortOrder", "Ascending"),
+            ("StartIndex", safe_start_index.as_str()),
+            ("Limit", safe_limit.as_str()),
+        ])
+        .send()
+        .await
+        .map_err(request_error)?;
 
-        if !response.status().is_success() {
-            return Err(format!("获取媒体列表失败：HTTP {}", response.status()));
-        }
-
-        let page = response.json::<Value>().await.map_err(request_error)?;
-        let items = page
-            .get("Items")
-            .and_then(|items| items.as_array())
-            .cloned()
-            .unwrap_or_default();
-        total_count = page
-            .get("TotalRecordCount")
-            .and_then(|count| count.as_i64())
-            .unwrap_or(items.len() as i64);
-
-        let received_count = items.len();
-        all_items.extend(items);
-
-        if received_count < page_size || all_items.len() >= total_count as usize {
-            break;
-        }
-        start_index += page_size;
+    if !response.status().is_success() {
+        return Err(format!("获取媒体列表失败：HTTP {}", response.status()));
     }
 
-    Ok(json!({
-        "Items": all_items,
-        "TotalRecordCount": total_count,
-    }))
+    response.json::<Value>().await.map_err(request_error)
 }
 
 #[tauri::command]
