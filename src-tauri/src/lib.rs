@@ -3,6 +3,8 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 mod file_system;
+mod emby;
+use emby::{cache_emby_image, emby_authenticate, emby_get_libraries, emby_get_library_items};
 use file_system::{move_to_recycle_bin, read_directory};
 use tauri::{AppHandle, Manager};
 
@@ -22,7 +24,11 @@ pub fn run() {
             my_custom_command,
             read_directory,
             move_to_recycle_bin,
-            convert_video_ffmpeg
+            convert_video_ffmpeg,
+            emby_authenticate,
+            emby_get_libraries,
+            emby_get_library_items,
+            cache_emby_image
         ])
         .setup(|app| {
             // 先获取启动画面窗口，确保它优先显示

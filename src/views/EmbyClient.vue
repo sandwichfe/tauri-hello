@@ -1,0 +1,575 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { ElMessage } from 'element-plus';
+import { Folder, Picture, Refresh, VideoCamera } from '@element-plus/icons-vue';
+
+// Emby 登录接口返回结构，只声明页面当前需要使用的字段。
+interface EmbyAuthResponse {
+  AccessToken?: string;
+  User?: {
+    Id?: string;
+    Name?: string;
+  };
+}
+
+// Emby 媒体库与媒体项结构，只保留列表展示需要的字段。
+interface EmbyItem {
+  Id: string;
+  Name: string;
+  Type?: string;
+  ProductionYear?: number;
+  ChildCount?: number;
+  PrimaryImageTag?: string;
+  ImageTags?: {
+    Primary?: string;
+  };
+}
+
+interface EmbyListResponse {
+  Items?: EmbyItem[];
+  TotalRecordCount?: number;
+}
+
+const serverUrl = ref('http://192.168.31.27:8096');
+const username = ref('');
+const password = ref('');
+
+const accessToken = ref('');
+const userId = ref('');
+const currentUserName = ref('');
+
+const libraries = ref<EmbyItem[]>([]);
+const activeLibraryId = ref('');
+const mediaItems = ref<EmbyItem[]>([]);
+const posterMap = ref<Record<string, string>>({});
+
+const loginLoading = ref(false);
+const libraryLoading = ref(false);
+const itemLoading = ref(false);
+const posterLoading = ref(false);
+const errorMessage = ref('');
+let posterLoadVersion = 0;
+
+const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
+const activeLibrary = computed(() => libraries.value.find((item) => item.Id === activeLibraryId.value));
+const mediaTotalText = computed(() => {
+  if (itemLoading.value) return '加载中';
+  return `共 ${mediaItems.value.length} 项`;
+});
+
+// 去掉末尾斜杠，和后端命令保持一致，避免重复拼接路径。
+const normalizedServerUrl = () => serverUrl.value.trim().replace(/\/+$/, '');
+
+const hasPrimaryImage = (item: EmbyItem) => Boolean(item.ImageTags?.Primary || item.PrimaryImageTag);
+
+const getErrorText = (error: unknown) => {
+  if (error instanceof Error) return error.message;
+  return String(error || '未知错误');
+};
+
+// 登录成功后立即加载媒体库，并默认进入第一个媒体库。
+const handleLogin = async () => {
+  if (!serverUrl.value.trim() || !username.value.trim() || !password.value) {
+    ElMessage.warning('请填写 Emby 地址、用户名和密码');
+    return;
+  }
+
+  loginLoading.value = true;
+  errorMessage.value = '';
+  try {
+    const result = await invoke<EmbyAuthResponse>('emby_authenticate', {
+      serverUrl: normalizedServerUrl(),
+      username: username.value.trim(),
+      password: password.value,
+    });
+
+    if (!result.AccessToken || !result.User?.Id) {
+      throw new Error('Emby 登录响应缺少用户或 Token 信息');
+    }
+
+    accessToken.value = result.AccessToken;
+    userId.value = result.User.Id;
+    currentUserName.value = result.User.Name || username.value.trim();
+    password.value = '';
+    ElMessage.success('Emby 登录成功');
+    await loadLibraries();
+  } catch (error) {
+    errorMessage.value = getErrorText(error);
+    ElMessage.error(errorMessage.value);
+  } finally {
+    loginLoading.value = false;
+  }
+};
+
+// 重新进入登录态时清空当前页面数据，避免展示上一个账号的内容。
+const handleLogout = () => {
+  posterLoadVersion += 1;
+  accessToken.value = '';
+  userId.value = '';
+  currentUserName.value = '';
+  libraries.value = [];
+  activeLibraryId.value = '';
+  mediaItems.value = [];
+  posterMap.value = {};
+  posterLoading.value = false;
+  errorMessage.value = '';
+};
+
+const loadLibraries = async () => {
+  if (!isLoggedIn.value) return;
+
+  libraryLoading.value = true;
+  errorMessage.value = '';
+  try {
+    const result = await invoke<EmbyListResponse>('emby_get_libraries', {
+      serverUrl: normalizedServerUrl(),
+      userId: userId.value,
+      accessToken: accessToken.value,
+    });
+    libraries.value = result.Items || [];
+
+    if (libraries.value.length > 0) {
+      await selectLibrary(libraries.value[0].Id);
+    } else {
+      activeLibraryId.value = '';
+      mediaItems.value = [];
+      posterMap.value = {};
+    }
+  } catch (error) {
+    errorMessage.value = getErrorText(error);
+    ElMessage.error(errorMessage.value);
+  } finally {
+    libraryLoading.value = false;
+  }
+};
+
+const selectLibrary = async (libraryId: string) => {
+  if (!libraryId || (activeLibraryId.value === libraryId && mediaItems.value.length > 0)) {
+    return;
+  }
+
+  activeLibraryId.value = libraryId;
+  mediaItems.value = [];
+  posterMap.value = {};
+  posterLoading.value = false;
+  itemLoading.value = true;
+  errorMessage.value = '';
+  posterLoadVersion += 1;
+  const currentVersion = posterLoadVersion;
+
+  try {
+    const result = await invoke<EmbyListResponse>('emby_get_library_items', {
+      serverUrl: normalizedServerUrl(),
+      userId: userId.value,
+      libraryId,
+      accessToken: accessToken.value,
+    });
+    if (currentVersion !== posterLoadVersion) {
+      return;
+    }
+    mediaItems.value = result.Items || [];
+    void loadPosters(currentVersion);
+  } catch (error) {
+    if (currentVersion === posterLoadVersion) {
+      errorMessage.value = getErrorText(error);
+      ElMessage.error(errorMessage.value);
+    }
+  } finally {
+    if (currentVersion === posterLoadVersion) {
+      itemLoading.value = false;
+    }
+  }
+};
+
+const refreshCurrentLibrary = async () => {
+  if (activeLibraryId.value) {
+    const libraryId = activeLibraryId.value;
+    activeLibraryId.value = '';
+    await selectLibrary(libraryId);
+  }
+};
+
+// 海报通过 Rust 下载到缓存目录，再用 asset 协议转成本地可访问地址。
+const loadPosters = async (version: number) => {
+  const items = mediaItems.value.filter(hasPrimaryImage);
+  if (items.length === 0) return;
+
+  posterLoading.value = true;
+  const workers = Array.from({ length: Math.min(6, items.length) }, async (_, workerIndex) => {
+    for (let index = workerIndex; index < items.length; index += 6) {
+      if (version !== posterLoadVersion) return;
+      const item = items[index];
+      try {
+        const imagePath = await invoke<string>('cache_emby_image', {
+          serverUrl: normalizedServerUrl(),
+          itemId: item.Id,
+          accessToken: accessToken.value,
+        });
+        if (version === posterLoadVersion) {
+          posterMap.value[item.Id] = convertFileSrc(imagePath);
+        }
+      } catch {
+        // 单张海报失败不影响整个媒体库列表展示。
+      }
+    }
+  });
+
+  await Promise.all(workers);
+  if (version === posterLoadVersion) {
+    posterLoading.value = false;
+  }
+};
+</script>
+
+<template>
+  <div class="emby-client">
+    <div v-if="!isLoggedIn" class="login-wrap">
+      <div class="login-panel">
+        <h2>Emby 登录</h2>
+        <div class="login-form">
+          <el-input v-model="serverUrl" placeholder="Emby 服务器地址" :disabled="loginLoading" />
+          <el-input v-model="username" placeholder="用户名" :disabled="loginLoading" />
+          <el-input
+            v-model="password"
+            placeholder="密码"
+            type="password"
+            show-password
+            :disabled="loginLoading"
+            @keyup.enter="handleLogin"
+          />
+          <el-button type="primary" :loading="loginLoading" :disabled="loginLoading" @click="handleLogin">
+            登录 Emby
+          </el-button>
+        </div>
+        <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
+      </div>
+    </div>
+
+    <div v-else class="emby-layout">
+      <aside class="emby-sidebar">
+        <div class="sidebar-head">
+          <div>
+            <div class="sidebar-title">媒体库</div>
+            <div class="sidebar-user">{{ currentUserName }}</div>
+          </div>
+          <el-button link type="primary" @click="handleLogout">退出</el-button>
+        </div>
+
+        <div v-if="libraryLoading" class="sidebar-status">媒体库加载中...</div>
+        <div v-else-if="libraries.length === 0" class="sidebar-status">暂无媒体库</div>
+        <template v-else>
+          <button
+            v-for="library in libraries"
+            :key="library.Id"
+            :class="['library-button', { active: activeLibraryId === library.Id }]"
+            @click="selectLibrary(library.Id)"
+          >
+            <el-icon><Folder /></el-icon>
+            <span class="library-name">{{ library.Name }}</span>
+            <span v-if="typeof library.ChildCount === 'number'" class="library-count">{{ library.ChildCount }}</span>
+          </button>
+        </template>
+      </aside>
+
+      <main class="emby-main">
+        <div class="media-toolbar">
+          <div>
+            <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
+            <span>{{ mediaTotalText }}<template v-if="posterLoading">，海报加载中...</template></span>
+          </div>
+          <el-tooltip content="刷新当前媒体库" placement="top">
+            <el-button
+              :icon="Refresh"
+              :disabled="itemLoading || !activeLibraryId"
+              :loading="itemLoading"
+              circle
+              @click="refreshCurrentLibrary"
+            />
+          </el-tooltip>
+        </div>
+
+        <div v-if="itemLoading" class="state-box">媒体列表加载中...</div>
+        <div v-else-if="errorMessage" class="state-box error-state">{{ errorMessage }}</div>
+        <el-empty v-else-if="mediaItems.length === 0" description="暂无媒体" />
+        <div v-else class="poster-grid">
+          <div v-for="item in mediaItems" :key="item.Id" class="media-card">
+            <div class="poster-box">
+              <img v-if="posterMap[item.Id]" :src="posterMap[item.Id]" :alt="item.Name" loading="lazy" />
+              <div v-else class="poster-placeholder">
+                <el-icon>
+                  <Picture v-if="hasPrimaryImage(item)" />
+                  <VideoCamera v-else />
+                </el-icon>
+              </div>
+            </div>
+            <div class="media-name" :title="item.Name">{{ item.Name }}</div>
+            <div class="media-year">{{ item.ProductionYear || '-' }}</div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.emby-client {
+  height: 100%;
+  color: #1f2937;
+  background: #fff;
+}
+
+.login-wrap {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.login-panel {
+  width: min(420px, 100%);
+  padding: 22px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 4px 18px rgba(31, 41, 55, 0.08);
+}
+
+.login-panel h2,
+.media-toolbar h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.error-text {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #f56c6c;
+  line-height: 1.5;
+}
+
+.emby-layout {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  overflow: hidden;
+  border-top: 1px solid #ebeef5;
+}
+
+.emby-sidebar {
+  min-width: 0;
+  padding: 14px 10px;
+  box-sizing: border-box;
+  border-right: 1px solid #ebeef5;
+  background: #f7f8fa;
+  overflow-y: auto;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 12px;
+}
+
+.sidebar-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.sidebar-user {
+  margin-top: 4px;
+  max-width: 130px;
+  font-size: 12px;
+  color: #909399;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-status {
+  padding: 12px 8px;
+  font-size: 13px;
+  color: #909399;
+}
+
+.library-button {
+  width: 100%;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  margin-bottom: 4px;
+  border: none;
+  border-radius: 6px;
+  color: #303133;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.library-button:hover {
+  background: #edf4ff;
+  color: #409eff;
+}
+
+.library-button.active {
+  background: #e8f2ff;
+  color: #1677ff;
+}
+
+.library-button .el-icon {
+  flex-shrink: 0;
+  font-size: 18px;
+}
+
+.library-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.library-count {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #909399;
+}
+
+.emby-main {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #fff;
+}
+
+.media-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid #ebeef5;
+}
+
+.media-toolbar span {
+  display: inline-block;
+  margin-top: 5px;
+  font-size: 13px;
+  color: #909399;
+}
+
+.state-box {
+  margin: 18px;
+  padding: 18px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  background: #fafafa;
+  color: #909399;
+  font-size: 14px;
+}
+
+.error-state {
+  color: #f56c6c;
+  background: #fff7f7;
+  border-color: #fde2e2;
+}
+
+.poster-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  gap: 18px 16px;
+  padding: 18px;
+  box-sizing: border-box;
+}
+
+.media-card {
+  min-width: 0;
+}
+
+.poster-box {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #eef2f7;
+  box-shadow: 0 2px 8px rgba(31, 41, 55, 0.12);
+}
+
+.poster-box img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.poster-placeholder {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a8abb2;
+}
+
+.poster-placeholder .el-icon {
+  font-size: 32px;
+}
+
+.media-name {
+  margin-top: 9px;
+  font-size: 14px;
+  color: #1f2937;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.media-year {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #909399;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .emby-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .emby-sidebar {
+    border-right: none;
+    border-bottom: 1px solid #ebeef5;
+    max-height: 190px;
+  }
+
+  .poster-grid {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 14px 12px;
+    padding: 14px;
+  }
+}
+</style>

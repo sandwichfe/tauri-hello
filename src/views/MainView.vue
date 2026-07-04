@@ -4,6 +4,7 @@ import type { TabsInstance } from 'element-plus';
 import ResourceManager from './ResourceManager.vue';
 import GitProxyManager from './GitProxyManager.vue';
 import VideoConverter from './VideoConverter.vue';
+import EmbyClient from './EmbyClient.vue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -89,6 +90,11 @@ onUnmounted(() => {
             <!-- 视频转换 Tab -->
             <el-tab-pane label="视频转换">
                 <VideoConverter />
+            </el-tab-pane>
+
+            <!-- Emby客户端 Tab -->
+            <el-tab-pane label="Emby客户端">
+                <EmbyClient />
             </el-tab-pane>
 
             <!-- 设置 Tab -->
