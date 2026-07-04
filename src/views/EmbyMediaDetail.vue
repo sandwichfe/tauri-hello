@@ -4,6 +4,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import {
   ArrowLeft,
+  ArrowRight,
   Calendar,
   Clock,
   CollectionTag,
@@ -525,6 +526,16 @@ const stopHorizontalDrag = () => {
   horizontalDragState.moved = false;
 };
 
+const scrollHorizontalList = (event: MouseEvent, direction: -1 | 1) => {
+  const wrap = (event.currentTarget as HTMLElement).closest('.horizontal-list-wrap');
+  const list = wrap?.querySelector<HTMLElement>('.horizontal-list');
+  if (!list) return;
+
+  // Keep button scrolling predictable across artwork and poster sized lists.
+  const distance = Math.max(280, Math.floor(list.clientWidth * 0.72));
+  list.scrollBy({ left: direction * distance, behavior: 'smooth' });
+};
+
 // 组件卸载时让未完成的异步图片加载失效，避免返回列表后继续写入旧状态。
 onUnmounted(() => {
   detailLoadVersion += 1;
@@ -577,18 +588,34 @@ onUnmounted(() => {
           <h3>影片图片与艺术图</h3>
           <span v-if="detailImageLoading">加载中...</span>
         </div>
-        <div
-          class="horizontal-list artwork-list"
-          @mousedown="startHorizontalDrag"
-          @mousemove="moveHorizontalDrag"
-          @mouseup="stopHorizontalDrag"
-          @mouseleave="stopHorizontalDrag"
-        >
-          <div v-for="image in detailImageRefs" :key="image.key" class="artwork-card">
-            <img v-if="detailImageMap[image.key]" :src="detailImageMap[image.key]" :alt="image.label" loading="lazy" />
-            <div v-else class="poster-placeholder"><el-icon><Picture /></el-icon></div>
-            <span>{{ image.label }}</span>
+        <div class="horizontal-list-wrap">
+          <el-button
+            :icon="ArrowLeft"
+            class="horizontal-nav horizontal-nav-left"
+            circle
+            aria-label="Scroll left"
+            @click.stop="scrollHorizontalList($event, -1)"
+          />
+          <div
+            class="horizontal-list artwork-list"
+            @mousedown="startHorizontalDrag"
+            @mousemove="moveHorizontalDrag"
+            @mouseup="stopHorizontalDrag"
+            @mouseleave="stopHorizontalDrag"
+          >
+            <div v-for="image in detailImageRefs" :key="image.key" class="artwork-card">
+              <img v-if="detailImageMap[image.key]" :src="detailImageMap[image.key]" :alt="image.label" loading="lazy" />
+              <div v-else class="poster-placeholder"><el-icon><Picture /></el-icon></div>
+              <span>{{ image.label }}</span>
+            </div>
           </div>
+          <el-button
+            :icon="ArrowRight"
+            class="horizontal-nav horizontal-nav-right"
+            circle
+            aria-label="Scroll right"
+            @click.stop="scrollHorizontalList($event, 1)"
+          />
         </div>
       </section>
 
@@ -620,27 +647,43 @@ onUnmounted(() => {
           <el-icon><CollectionTag /></el-icon>
           <h3>更多类似</h3>
         </div>
-        <div
-          class="horizontal-list similar-list"
-          @mousedown="startHorizontalDrag"
-          @mousemove="moveHorizontalDrag"
-          @mouseup="stopHorizontalDrag"
-          @mouseleave="stopHorizontalDrag"
-        >
-          <button
-            v-for="item in similarItems"
-            :key="item.Id"
-            class="similar-card"
-            type="button"
-            @click="handleSimilarClick(item)"
+        <div class="horizontal-list-wrap">
+          <el-button
+            :icon="ArrowLeft"
+            class="horizontal-nav horizontal-nav-left"
+            circle
+            aria-label="Scroll left"
+            @click.stop="scrollHorizontalList($event, -1)"
+          />
+          <div
+            class="horizontal-list similar-list"
+            @mousedown="startHorizontalDrag"
+            @mousemove="moveHorizontalDrag"
+            @mouseup="stopHorizontalDrag"
+            @mouseleave="stopHorizontalDrag"
           >
-            <div class="similar-poster">
-              <img v-if="similarPosterMap[item.Id]" :src="similarPosterMap[item.Id]" :alt="item.Name" loading="lazy" />
-              <div v-else class="poster-placeholder"><el-icon><VideoCamera /></el-icon></div>
-            </div>
-            <strong :title="item.Name">{{ item.Name }}</strong>
-            <span>{{ item.ProductionYear || '-' }}</span>
-          </button>
+            <button
+              v-for="item in similarItems"
+              :key="item.Id"
+              class="similar-card"
+              type="button"
+              @click="handleSimilarClick(item)"
+            >
+              <div class="similar-poster">
+                <img v-if="similarPosterMap[item.Id]" :src="similarPosterMap[item.Id]" :alt="item.Name" loading="lazy" />
+                <div v-else class="poster-placeholder"><el-icon><VideoCamera /></el-icon></div>
+              </div>
+              <strong :title="item.Name">{{ item.Name }}</strong>
+              <span>{{ item.ProductionYear || '-' }}</span>
+            </button>
+          </div>
+          <el-button
+            :icon="ArrowRight"
+            class="horizontal-nav horizontal-nav-right"
+            circle
+            aria-label="Scroll right"
+            @click.stop="scrollHorizontalList($event, 1)"
+          />
         </div>
       </section>
 
@@ -861,6 +904,10 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
+.horizontal-list-wrap {
+  position: relative;
+}
+
 .horizontal-list {
   display: flex;
   gap: 16px;
@@ -886,6 +933,42 @@ onUnmounted(() => {
 
 .horizontal-list img {
   pointer-events: none; /* Keep image drag from interrupting horizontal list scrolling. */
+}
+
+.horizontal-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  border: none;
+  color: #1f2937;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition: opacity 0.18s ease, background-color 0.18s ease;
+}
+
+.horizontal-nav:hover,
+.horizontal-nav:focus-visible {
+  color: #111827;
+  background: #fff;
+}
+
+.horizontal-list-wrap:hover .horizontal-nav,
+.horizontal-list-wrap:focus-within .horizontal-nav {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.horizontal-nav-left {
+  left: 10px;
+}
+
+.horizontal-nav-right {
+  right: 10px;
 }
 
 .artwork-card,
