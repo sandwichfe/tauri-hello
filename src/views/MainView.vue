@@ -74,39 +74,39 @@ onUnmounted(() => {
 
 
 <template>
-    <div class="container">
-        <!-- Tabs组件 -->
-        <el-tabs type="card" class="tabs" ref="tabsRef" style="height: 100%;">
-            <!-- 代理管理 Tab -->
-            <el-tab-pane label="Git代理管理">
-                <GitProxyManager />
-            </el-tab-pane>
+  <div class="container">
+    <!-- Tabs组件 -->
+    <el-tabs type="card" class="tabs" ref="tabsRef" style="height: 100%;">
+      <!-- 代理管理 Tab -->
+      <el-tab-pane label="Git代理管理">
+        <GitProxyManager />
+      </el-tab-pane>
 
-            <!-- 资源管理 Tab -->
-            <el-tab-pane label="资源管理">
-                <ResourceManager />
-            </el-tab-pane>
+      <!-- 资源管理 Tab -->
+      <el-tab-pane label="资源管理">
+        <ResourceManager />
+      </el-tab-pane>
 
-            <!-- 视频转换 Tab -->
-            <el-tab-pane label="视频转换">
-                <VideoConverter />
-            </el-tab-pane>
+      <!-- 视频转换 Tab -->
+      <el-tab-pane label="视频转换">
+        <VideoConverter />
+      </el-tab-pane>
 
-            <!-- Emby客户端 Tab -->
-            <el-tab-pane label="Emby客户端">
-                <EmbyClient />
-            </el-tab-pane>
+      <!-- Emby客户端 Tab -->
+      <el-tab-pane label="Emby客户端">
+        <EmbyClient />
+      </el-tab-pane>
 
-            <!-- 设置 Tab -->
-            <el-tab-pane label="设置">
-                <div style="display: flex;  flex-direction: column;">
-                    <h2>设置</h2>
-                    <p>这里是设置页面的内容。</p>
-                </div>
-            </el-tab-pane>
-        </el-tabs>
+      <!-- 设置 Tab -->
+      <el-tab-pane label="设置">
+        <div style="display: flex;  flex-direction: column;">
+          <h2>设置</h2>
+          <p>这里是设置页面的内容。</p>
+        </div>
+      </el-tab-pane>
+    </el-tabs>
 
-    </div>
+  </div>
 </template>
 
 <style scoped>
@@ -137,7 +137,7 @@ onUnmounted(() => {
 
 .button-group {
   display: flex;
-   flex-direction: column;  /* 改为纵向排列 */
+  flex-direction: column;  /* 改为纵向排列 */
   justify-content: center;
   gap: 20px;
   width: 100%;
@@ -185,8 +185,8 @@ p {
 }
 
 .container .el-tab-pane {
-      height: 100%!important;
-      color: #010101;
-  }
+  height: 100%!important;
+  color: #010101;
+}
 
 </style>
