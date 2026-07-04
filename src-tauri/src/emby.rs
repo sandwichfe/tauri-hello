@@ -154,21 +154,123 @@ pub async fn emby_get_library_items(
 }
 
 #[tauri::command]
+pub async fn emby_get_item_detail(
+    server_url: String,
+    user_id: String,
+    item_id: String,
+    access_token: String,
+) -> Result<Value, String> {
+    let server_url = normalize_server_url(&server_url);
+    let client = Client::new();
+    let url = format!("{}/emby/Users/{}/Items/{}", server_url, user_id, item_id);
+    let fields = [
+        "Genres",
+        "Tags",
+        "Studios",
+        "People",
+        "MediaSources",
+        "Overview",
+        "Path",
+        "ProductionYear",
+        "PremiereDate",
+        "DateCreated",
+        "CommunityRating",
+        "OfficialRating",
+        "RunTimeTicks",
+        "PrimaryImageAspectRatio",
+        "BackdropImageTags",
+        "ScreenshotImageTags",
+    ]
+    .join(",");
+
+    // 详情页需要一次拿齐元数据、演职人员、媒体流和图片标签，避免前端反复拼接口。
+    let response = client
+        .get(url)
+        .header("X-Emby-Token", access_token)
+        .query(&[("Fields", fields)])
+        .send()
+        .await
+        .map_err(request_error)?;
+
+    if !response.status().is_success() {
+        return Err(format!("获取媒体详情失败：HTTP {}", response.status()));
+    }
+
+    response.json::<Value>().await.map_err(request_error)
+}
+
+#[tauri::command]
+pub async fn emby_get_similar_items(
+    server_url: String,
+    user_id: String,
+    item_id: String,
+    access_token: String,
+    limit: i64,
+) -> Result<Value, String> {
+    let server_url = normalize_server_url(&server_url);
+    let client = Client::new();
+    let url = format!("{}/emby/Items/{}/Similar", server_url, item_id);
+    let safe_limit = limit.clamp(1, 30).to_string();
+    let fields = "ProductionYear,PrimaryImageAspectRatio,PremiereDate,DateCreated,CommunityRating";
+
+    // 更多类似内容沿用 Emby 的相似推荐接口，前端只负责横向展示。
+    let response = client
+        .get(url)
+        .header("X-Emby-Token", access_token)
+        .query(&[
+            ("UserId", user_id),
+            ("Limit", safe_limit),
+            ("Fields", fields.to_string()),
+        ])
+        .send()
+        .await
+        .map_err(request_error)?;
+
+    if !response.status().is_success() {
+        return Err(format!("获取更多类似失败：HTTP {}", response.status()));
+    }
+
+    response.json::<Value>().await.map_err(request_error)
+}
+
+#[tauri::command]
 pub async fn cache_emby_image(
     app: AppHandle,
     server_url: String,
     item_id: String,
     access_token: String,
+    image_type: Option<String>,
+    image_index: Option<i64>,
+    max_width: Option<i64>,
 ) -> Result<String, String> {
     let server_url = normalize_server_url(&server_url);
     let client = Client::new();
-    let url = format!("{}/emby/Items/{}/Images/Primary", server_url, item_id);
+    let safe_image_type = match image_type.as_deref() {
+        Some("Backdrop") => "Backdrop",
+        Some("Screenshot") => "Screenshot",
+        Some("Art") => "Art",
+        Some("Thumb") => "Thumb",
+        Some("Logo") => "Logo",
+        Some("Banner") => "Banner",
+        Some("Disc") => "Disc",
+        _ => "Primary",
+    };
+    let safe_image_index = image_index.unwrap_or(0).max(0);
+    let safe_max_width = max_width.unwrap_or(360).clamp(120, 1920).to_string();
+    let url = if safe_image_type == "Primary" {
+        format!("{}/emby/Items/{}/Images/Primary", server_url, item_id)
+    } else {
+        format!(
+            "{}/emby/Items/{}/Images/{}/{}",
+            server_url, item_id, safe_image_type, safe_image_index
+        )
+    };
 
     // 海报先缓存到应用缓存目录，再交给 Tauri asset 协议展示，避免 CSP 拦截远程图片。
     let response = client
         .get(url)
         .header("X-Emby-Token", access_token)
-        .query(&[("maxWidth", "360"), ("quality", "80")])
+        .query(&[("maxWidth", safe_max_width), ("quality", "80".to_string())])
         .send()
         .await
         .map_err(request_error)?;
@@ -185,7 +287,7 @@ pub async fn cache_emby_image(
         .join("emby-posters");
     fs::create_dir_all(&cache_dir).map_err(|error| error.to_string())?;
 
-    let image_path = cache_dir.join(format!("{}.jpg", item_id));
+    let image_path = cache_dir.join(format!("{}-{}-{}.jpg", item_id, safe_image_type, safe_image_index));
     fs::write(&image_path, bytes).map_err(|error| error.to_string())?;
 
     Ok(image_path.to_string_lossy().into_owned())
