@@ -56,6 +56,7 @@ let posterLoadVersion = 0;
 const pageSize = 50;
 const mediaTotalCount = ref(0);
 const savedLoginKey = 'emby-client-login';
+const savedSortKey = 'emby-client-sort';
 
 const mediaTypeFilter = ref('');
 const searchKeyword = ref('');
@@ -119,6 +120,42 @@ const restoreSavedLogin = () => {
     rememberPassword.value = Boolean(parsedLogin.rememberPassword);
   } catch {
     window.localStorage.removeItem(savedLoginKey);
+  }
+};
+
+// 排序条件单独保存到本机，下次打开页面时继续沿用上次选择。
+const restoreSavedSort = () => {
+  try {
+    const savedSort = window.localStorage.getItem(savedSortKey);
+    if (!savedSort) return;
+
+    const parsedSort = JSON.parse(savedSort) as {
+      sortBy?: string;
+      sortOrder?: string;
+    };
+    if (sortByOptions.some((option) => option.value === parsedSort.sortBy)) {
+      sortBy.value = parsedSort.sortBy || sortBy.value;
+    }
+    if (sortOrderOptions.some((option) => option.value === parsedSort.sortOrder)) {
+      sortOrder.value = parsedSort.sortOrder || sortOrder.value;
+    }
+  } catch {
+    window.localStorage.removeItem(savedSortKey);
+  }
+};
+
+// 只持久化排序字段，避免搜索词、年份等临时筛选条件影响下次进入页面。
+const saveSortPreference = () => {
+  try {
+    window.localStorage.setItem(
+      savedSortKey,
+      JSON.stringify({
+        sortBy: sortBy.value,
+        sortOrder: sortOrder.value,
+      }),
+    );
+  } catch {
+    ElMessage.warning('排序条件保存失败，请检查本机存储权限');
   }
 };
 
@@ -301,6 +338,8 @@ const loadMediaPage = async (reset = false) => {
 
 // 筛选或排序变化时重置分页和海报状态，从第一页重新拉取。
 const reloadMediaByQuery = async () => {
+  saveSortPreference();
+
   if (!activeLibraryId.value || itemLoading.value || pageLoading.value) {
     return;
   }
@@ -321,6 +360,7 @@ const resetMediaQuery = async () => {
   productionYearFilter.value = undefined;
   sortBy.value = 'SortName';
   sortOrder.value = 'Ascending';
+  saveSortPreference();
   await reloadMediaByQuery();
 };
 
@@ -387,6 +427,7 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
 };
 
 restoreSavedLogin();
+restoreSavedSort();
 </script>
 
 <template>
