@@ -527,13 +527,15 @@ const stopHorizontalDrag = () => {
 };
 
 const scrollHorizontalList = (event: MouseEvent, direction: -1 | 1) => {
-  const wrap = (event.currentTarget as HTMLElement).closest('.horizontal-list-wrap');
+  const button = event.currentTarget as HTMLElement;
+  const wrap = button.closest('.horizontal-list-wrap');
   const list = wrap?.querySelector<HTMLElement>('.horizontal-list');
   if (!list) return;
 
   // Keep button scrolling predictable across artwork and poster sized lists.
   const distance = Math.max(280, Math.floor(list.clientWidth * 0.72));
   list.scrollBy({ left: direction * distance, behavior: 'smooth' });
+  button.blur();
 };
 
 // 组件卸载时让未完成的异步图片加载失效，避免返回列表后继续写入旧状态。
@@ -958,7 +960,7 @@ onUnmounted(() => {
 }
 
 .horizontal-list-wrap:hover .horizontal-nav,
-.horizontal-list-wrap:focus-within .horizontal-nav {
+.horizontal-nav:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
