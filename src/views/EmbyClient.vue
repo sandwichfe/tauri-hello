@@ -9,6 +9,7 @@ import {
   VideoCamera,
 } from '@element-plus/icons-vue';
 import EmbyMediaDetail from './EmbyMediaDetail.vue';
+import EmbyPersonDetail from './EmbyPersonDetail.vue';
 
 // Emby 登录接口返回结构，只声明页面当前需要使用的字段。
 interface EmbyAuthResponse {
@@ -47,6 +48,13 @@ interface EmbyListResponse {
   TotalRecordCount?: number;
 }
 
+interface EmbyPerson {
+  Id?: string;
+  Name?: string;
+  Role?: string;
+  Type?: string;
+}
+
 const serverUrl = ref('http://192.168.31.27:8096');
 const username = ref('');
 const password = ref('');
@@ -62,6 +70,9 @@ const mediaItems = ref<EmbyItem[]>([]);
 const posterMap = ref<Record<string, string>>({});
 const selectedItemId = ref('');
 const selectedPosterUrl = ref('');
+const selectedPersonId = ref('');
+const selectedPersonName = ref('');
+const selectedPersonPosterUrl = ref('');
 const mediaScrollRef = ref<HTMLElement | null>(null);
 
 const loginLoading = ref(false);
@@ -268,6 +279,9 @@ const resetMediaState = () => {
 const resetDetailState = () => {
   selectedItemId.value = '';
   selectedPosterUrl.value = '';
+  selectedPersonId.value = '';
+  selectedPersonName.value = '';
+  selectedPersonPosterUrl.value = '';
 };
 
 const loadLibraries = async () => {
@@ -404,10 +418,37 @@ const openMediaDetail = (item: EmbyItem) => {
 
   selectedItemId.value = item.Id;
   selectedPosterUrl.value = posterMap.value[item.Id] || '';
+  selectedPersonId.value = '';
+  selectedPersonName.value = '';
+  selectedPersonPosterUrl.value = '';
 };
 
 const closeMediaDetail = () => {
   resetDetailState();
+};
+
+const openPersonDetail = (person: EmbyPerson, posterUrl?: string) => {
+  if (!person.Id) return;
+
+  // 人物详情保持在 Emby 客户端内部，复用当前登录态和当前影片上下文。
+  selectedPersonId.value = person.Id;
+  selectedPersonName.value = person.Name || '';
+  selectedPersonPosterUrl.value = posterUrl || '';
+};
+
+const closePersonDetail = () => {
+  selectedPersonId.value = '';
+  selectedPersonName.value = '';
+  selectedPersonPosterUrl.value = '';
+};
+
+const openMediaFromPerson = (item: EmbyItem, posterUrl?: string) => {
+  if (!item.Id) return;
+
+  // 从人物页进入作品详情时关闭人物页，后续详情加载仍由 EmbyMediaDetail 负责。
+  selectedItemId.value = item.Id;
+  selectedPosterUrl.value = posterUrl || '';
+  closePersonDetail();
 };
 
 const handleMediaScroll = () => {
@@ -529,7 +570,7 @@ restoreSavedSort();
       </aside>
 
       <main class="emby-main">
-        <template v-if="!selectedItemId">
+        <template v-if="!selectedItemId && !selectedPersonId">
           <div class="media-toolbar">
             <div>
               <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
@@ -647,6 +688,18 @@ restoreSavedSort();
           </div>
         </template>
 
+        <EmbyPersonDetail
+          v-else-if="selectedPersonId"
+          :server-url="normalizedServerUrl()"
+          :user-id="userId"
+          :access-token="accessToken"
+          :person-id="selectedPersonId"
+          :person-name="selectedPersonName"
+          :person-poster-url="selectedPersonPosterUrl"
+          @back="closePersonDetail"
+          @open-media="openMediaFromPerson"
+        />
+
         <EmbyMediaDetail
           v-else
           :server-url="normalizedServerUrl()"
@@ -655,6 +708,7 @@ restoreSavedSort();
           :item-id="selectedItemId"
           :poster-url="selectedPosterUrl"
           @back="closeMediaDetail"
+          @person-click="openPersonDetail"
         />
       </main>
     </div>

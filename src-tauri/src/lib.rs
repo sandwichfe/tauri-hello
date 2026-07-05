@@ -6,7 +6,7 @@ mod file_system;
 mod emby;
 use emby::{
     cache_emby_image, emby_authenticate, emby_get_item_detail, emby_get_libraries,
-    emby_get_library_items, emby_get_similar_items,
+    emby_get_library_items, emby_get_person_detail, emby_get_person_items, emby_get_similar_items,
 };
 use file_system::{move_to_recycle_bin, read_directory};
 use tauri::{AppHandle, Manager};
@@ -33,6 +33,8 @@ pub fn run() {
             emby_get_libraries,
             emby_get_library_items,
             emby_get_item_detail,
+            emby_get_person_detail,
+            emby_get_person_items,
             emby_get_similar_items,
             cache_emby_image
         ])

@@ -30,6 +30,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'back'): void;
+  (event: 'person-click', person: EmbyPerson, posterUrl?: string): void;
 }>();
 
 interface EmbyItem {
@@ -169,7 +170,11 @@ const detailPrimaryPoster = computed(() => {
   if (!detailItem.value?.Id) return '';
   return detailImageMap.value[`${detailItem.value.Id}-Primary-0`] || activePosterUrl.value || '';
 });
-const castPeople = computed(() => detailItem.value?.People?.filter((person) => person.Type === 'Actor') || []);
+const creditPeople = computed(() => {
+  const people = detailItem.value?.People || [];
+  // 详情页演职人员只展示当前需求关心的演员和导演，避免其它幕后类型挤占横向列表。
+  return people.filter((person) => person.Type === 'Actor' || person.Type === 'Director');
+});
 const itemInfoRows = computed(() => {
   const item = detailItem.value;
   if (!item) return [];
@@ -205,6 +210,12 @@ const formatItemType = (type?: string) => {
     Episode: '单集',
   };
   return type ? typeMap[type] || type : '';
+};
+
+const formatPersonType = (person: EmbyPerson) => {
+  if (person.Type === 'Director') return '导演';
+  if (person.Type === 'Actor') return person.Role || '演员';
+  return person.Role || person.Type || '演职人员';
 };
 
 const formatRating = (rating?: number) => {
@@ -393,7 +404,7 @@ const loadPersonImages = async (people: EmbyPerson[], version: number) => {
           personImageMap.value[person.Id] = imageUrl;
         }
       } catch {
-        // 单个演员头像失败时保留占位图。
+        // 单个人物头像失败时保留占位图。
       }
     }),
   );
@@ -473,6 +484,12 @@ const handleSimilarClick = (item: EmbyItem) => {
   // Avoid opening a similar item when mouse drag ends with a click event.
   if (preventSimilarClick) return;
   openSimilarDetail(item);
+};
+
+const handlePersonClick = (person: EmbyPerson) => {
+  // 横向拖拽结束触发 click 时不进入人物详情，和类似影片列表保持一致。
+  if (preventSimilarClick || !person.Id) return;
+  emit('person-click', person, personImageMap.value[person.Id] || '');
 };
 
 watch(
@@ -621,10 +638,10 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <section v-if="castPeople.length > 0" class="detail-section">
+      <section v-if="creditPeople.length > 0" class="detail-section">
         <div class="section-title">
           <el-icon><User /></el-icon>
-          <h3>演职人员</h3>
+          <h3>演员与导演</h3>
         </div>
         <div
           class="horizontal-list cast-list"
@@ -633,14 +650,21 @@ onUnmounted(() => {
           @mouseup="stopHorizontalDrag"
           @mouseleave="stopHorizontalDrag"
         >
-          <div v-for="person in castPeople" :key="person.Id || person.Name" class="cast-card">
+          <button
+            v-for="person in creditPeople"
+            :key="person.Id || `${person.Type}-${person.Name}`"
+            class="cast-card"
+            type="button"
+            :disabled="!person.Id"
+            @click="handlePersonClick(person)"
+          >
             <div class="cast-avatar">
               <img v-if="person.Id && personImageMap[person.Id]" :src="personImageMap[person.Id]" :alt="person.Name" loading="lazy" />
               <el-icon v-else><User /></el-icon>
             </div>
             <strong :title="person.Name">{{ person.Name }}</strong>
-            <span>{{ person.Role || '演员' }}</span>
-          </div>
+            <span>{{ formatPersonType(person) }}</span>
+          </button>
         </div>
       </section>
 
@@ -1005,6 +1029,19 @@ onUnmounted(() => {
   flex: 0 0 138px;
   padding: 10px;
   box-sizing: border-box;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.cast-card:disabled {
+  cursor: default;
+}
+
+.cast-card:focus-visible {
+  outline: 2px solid #409eff;
+  outline-offset: 3px;
 }
 
 .cast-avatar {
