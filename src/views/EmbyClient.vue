@@ -175,12 +175,6 @@ const filterButtonText = computed(() => {
   ].filter(Boolean);
   return selectedFilters.length > 0 ? selectedFilters.join(' / ') : '全部筛选';
 });
-const sortButtonText = computed(() => {
-  const selectedSort = sortByOptions.find((option) => option.value === sortBy.value)?.label || '文件名';
-  const selectedOrder = sortOrderOptions.find((option) => option.value === sortOrder.value)?.label || '升序';
-  return `${selectedSort} / ${selectedOrder}`;
-});
-const layoutButtonText = computed(() => imageStyleOptions.find((option) => option.value === imageStyle.value)?.label || '海报');
 const getRouteParam = (value: string | string[] | undefined) => {
   if (Array.isArray(value)) return value[0] || '';
   return value || '';
@@ -476,7 +470,7 @@ const handleImageStyleChange = async () => {
   await reloadMediaByQuery();
 };
 
-// 搜索、筛选、排序改为下拉面板后，统一在确认动作里刷新列表，避免选择过程中反复请求。
+// 搜索仍通过确认动作刷新；筛选和排序在条件变化后立即刷新列表。
 const applySearchQuery = async () => {
   searchPopoverVisible.value = false;
   await reloadMediaByQuery();
@@ -488,30 +482,49 @@ const resetSearchQuery = async () => {
   await reloadMediaByQuery();
 };
 
-const applyMediaFilters = async () => {
-  filterPopoverVisible.value = false;
+const updateMediaTypeFilter = async (value: string) => {
+  if (mediaTypeFilter.value === value) return;
+
+  mediaTypeFilter.value = value;
   await reloadMediaByQuery();
 };
 
-const resetMediaFilters = async () => {
-  mediaTypeFilter.value = '';
-  mediaStatusFilter.value = '';
-  mediaMarkFilter.value = '';
-  videoTypeFilter.value = '';
-  productionYearFilter.value = undefined;
-  filterPopoverVisible.value = false;
+const updateMediaStatusFilter = async (value: string) => {
+  if (mediaStatusFilter.value === value) return;
+
+  mediaStatusFilter.value = value;
   await reloadMediaByQuery();
 };
 
-const applySortQuery = async () => {
-  sortPopoverVisible.value = false;
+const updateMediaMarkFilter = async (value: string) => {
+  if (mediaMarkFilter.value === value) return;
+
+  mediaMarkFilter.value = value;
   await reloadMediaByQuery();
 };
 
-const resetSortQuery = async () => {
-  sortBy.value = 'SortName';
-  sortOrder.value = 'Ascending';
-  sortPopoverVisible.value = false;
+const updateVideoTypeFilter = async (value: string) => {
+  if (videoTypeFilter.value === value) return;
+
+  videoTypeFilter.value = value;
+  await reloadMediaByQuery();
+};
+
+const handleProductionYearChange = async () => {
+  await reloadMediaByQuery();
+};
+
+const updateSortBy = async (value: string) => {
+  if (sortBy.value === value) return;
+
+  sortBy.value = value;
+  await reloadMediaByQuery();
+};
+
+const updateSortOrder = async (value: string) => {
+  if (sortOrder.value === value) return;
+
+  sortOrder.value = value;
   await reloadMediaByQuery();
 };
 
@@ -782,8 +795,9 @@ watch(
                         v-for="option in mediaTypeOptions"
                         :key="option.value"
                         :class="['query-option', { active: mediaTypeFilter === option.value }]"
+                        :disabled="mediaQueryDisabled"
                         type="button"
-                        @click="mediaTypeFilter = option.value"
+                        @click="updateMediaTypeFilter(option.value)"
                       >
                         <span>{{ option.label }}</span>
                         <el-icon v-if="mediaTypeFilter === option.value"><Check /></el-icon>
@@ -797,8 +811,9 @@ watch(
                         v-for="option in mediaStatusOptions"
                         :key="option.value"
                         :class="['query-option', { active: mediaStatusFilter === option.value }]"
+                        :disabled="mediaQueryDisabled"
                         type="button"
-                        @click="mediaStatusFilter = option.value"
+                        @click="updateMediaStatusFilter(option.value)"
                       >
                         <span>{{ option.label }}</span>
                         <el-icon v-if="mediaStatusFilter === option.value"><Check /></el-icon>
@@ -812,8 +827,9 @@ watch(
                         v-for="option in mediaMarkOptions"
                         :key="option.value"
                         :class="['query-option', { active: mediaMarkFilter === option.value }]"
+                        :disabled="mediaQueryDisabled"
                         type="button"
-                        @click="mediaMarkFilter = option.value"
+                        @click="updateMediaMarkFilter(option.value)"
                       >
                         <span>{{ option.label }}</span>
                         <el-icon v-if="mediaMarkFilter === option.value"><Check /></el-icon>
@@ -827,8 +843,9 @@ watch(
                         v-for="option in videoTypeOptions"
                         :key="option.value"
                         :class="['query-option', { active: videoTypeFilter === option.value }]"
+                        :disabled="mediaQueryDisabled"
                         type="button"
-                        @click="videoTypeFilter = option.value"
+                        @click="updateVideoTypeFilter(option.value)"
                       >
                         <span>{{ option.label }}</span>
                         <el-icon v-if="videoTypeFilter === option.value"><Check /></el-icon>
@@ -844,11 +861,9 @@ watch(
                       controls-position="right"
                       :min="1900"
                       :max="2100"
+                      :disabled="mediaQueryDisabled"
+                      @change="handleProductionYearChange"
                     />
-                  </div>
-                  <div class="query-popover-actions">
-                    <el-button @click="resetMediaFilters">重置筛选</el-button>
-                    <el-button type="primary" @click="applyMediaFilters">应用</el-button>
                   </div>
                 </div>
               </el-popover>
@@ -864,7 +879,6 @@ watch(
                 <template #reference>
                   <el-button class="query-pill" :disabled="mediaQueryDisabled">
                     <span class="query-pill-label">排序</span>
-                    <span class="query-pill-text">{{ sortButtonText }}</span>
                     <el-icon><ArrowDown /></el-icon>
                   </el-button>
                 </template>
@@ -876,8 +890,9 @@ watch(
                         v-for="option in sortByOptions"
                         :key="option.value"
                         :class="['query-option', { active: sortBy === option.value }]"
+                        :disabled="mediaQueryDisabled"
                         type="button"
-                        @click="sortBy = option.value"
+                        @click="updateSortBy(option.value)"
                       >
                         <span>{{ option.label }}</span>
                         <el-icon v-if="sortBy === option.value"><Check /></el-icon>
@@ -891,17 +906,14 @@ watch(
                         v-for="option in sortOrderOptions"
                         :key="option.value"
                         :class="['query-option', { active: sortOrder === option.value }]"
+                        :disabled="mediaQueryDisabled"
                         type="button"
-                        @click="sortOrder = option.value"
+                        @click="updateSortOrder(option.value)"
                       >
                         <span>{{ option.label }}</span>
                         <el-icon v-if="sortOrder === option.value"><Check /></el-icon>
                       </button>
                     </div>
-                  </div>
-                  <div class="query-popover-actions">
-                    <el-button @click="resetSortQuery">默认排序</el-button>
-                    <el-button type="primary" @click="applySortQuery">应用</el-button>
                   </div>
                 </div>
               </el-popover>
@@ -917,7 +929,6 @@ watch(
                 <template #reference>
                   <el-button class="query-pill" :disabled="mediaQueryDisabled">
                     <span class="query-pill-label">布局</span>
-                    <span class="query-pill-text">{{ layoutButtonText }}</span>
                     <el-icon><ArrowDown /></el-icon>
                   </el-button>
                 </template>
@@ -927,6 +938,7 @@ watch(
                       v-for="option in imageStyleOptions"
                       :key="option.value"
                       :class="['query-option', { active: imageStyle === option.value }]"
+                      :disabled="mediaQueryDisabled"
                       type="button"
                       @click="applyImageStyle(option.value)"
                     >
@@ -1258,6 +1270,11 @@ watch(
   border-color: #409eff;
   color: #1677d2;
   background: #ecf5ff;
+}
+
+.query-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .query-option .el-icon {
