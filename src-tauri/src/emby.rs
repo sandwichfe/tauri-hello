@@ -86,6 +86,8 @@ pub async fn emby_get_library_items(
     start_index: i64,
     limit: i64,
     item_type: Option<String>,
+    item_filters: Option<String>,
+    video_type: Option<String>,
     search_term: Option<String>,
     production_year: Option<i64>,
     sort_by: Option<String>,
@@ -102,6 +104,30 @@ pub async fn emby_get_library_items(
         Some("Video") => "Video",
         _ => "Movie,Series,Video",
     };
+
+    // 筛选字段只接收 Emby swagger 中明确列出的值，避免把任意前端字符串透传给服务端。
+    let safe_filters = item_filters
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|filter| match filter.trim() {
+            "IsUnplayed" => Some("IsUnplayed"),
+            "IsPlayed" => Some("IsPlayed"),
+            "IsFavorite" => Some("IsFavorite"),
+            "IsResumable" => Some("IsResumable"),
+            "Likes" => Some("Likes"),
+            "Dislikes" => Some("Dislikes"),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let safe_video_type = match video_type.as_deref() {
+        Some("videofile") => Some("videofile"),
+        Some("dvd") => Some("dvd"),
+        Some("bluray") => Some("bluray"),
+        Some("iso") => Some("iso"),
+        _ => None,
+    };
+
     // 排序字段只允许来自前端下拉项的白名单，避免把任意参数透传给 Emby。
     let safe_sort_by = match sort_by.as_deref() {
         Some("DateCreated") => "DateCreated",
@@ -143,6 +169,14 @@ pub async fn emby_get_library_items(
 
     if let Some(year) = safe_production_year {
         query.push(("Years", year.to_string()));
+    }
+
+    if !safe_filters.is_empty() {
+        query.push(("Filters", safe_filters));
+    }
+
+    if let Some(video_type) = safe_video_type {
+        query.push(("VideoTypes", video_type.to_string()));
     }
 
     // 按前端筛选、排序和滚动位置分页拉取，避免一次性加载大型媒体库。
