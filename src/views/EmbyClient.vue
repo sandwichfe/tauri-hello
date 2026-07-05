@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import {
@@ -8,18 +8,16 @@ import {
   Refresh,
   VideoCamera,
 } from '@element-plus/icons-vue';
+import EmbyLogin from './EmbyLogin.vue';
 import EmbyMediaDetail from './EmbyMediaDetail.vue';
 import EmbyPersonDetail from './EmbyPersonDetail.vue';
 import { useRoute, useRouter } from 'vue-router';
-
-// Emby 登录接口返回结构，只声明页面当前需要使用的字段。
-interface EmbyAuthResponse {
-  AccessToken?: string;
-  User?: {
-    Id?: string;
-    Name?: string;
-  };
-}
+import {
+  clearSavedEmbySession,
+  defaultEmbyServerUrl,
+  normalizeEmbyServerUrl,
+  readSavedEmbySession,
+} from '../utils/embyAuth';
 
 // Emby 媒体库与媒体项结构，只保留列表展示需要的字段。
 interface EmbyItem {
@@ -56,11 +54,7 @@ interface EmbyPerson {
   Type?: string;
 }
 
-const serverUrl = ref('http://192.168.31.27:8096');
-const username = ref('');
-const password = ref('');
-const rememberPassword = ref(false);
-
+const serverUrl = ref(defaultEmbyServerUrl);
 const accessToken = ref('');
 const userId = ref('');
 const currentUserName = ref('');
@@ -75,7 +69,6 @@ const mediaScrollRef = ref<HTMLElement | null>(null);
 const route = useRoute();
 const router = useRouter();
 
-const loginLoading = ref(false);
 const libraryLoading = ref(false);
 const itemLoading = ref(false);
 const pageLoading = ref(false);
@@ -84,7 +77,6 @@ const errorMessage = ref('');
 let posterLoadVersion = 0;
 const pageSize = 50;
 const mediaTotalCount = ref(0);
-const savedLoginKey = 'emby-client-login';
 const savedSortKey = 'emby-client-sort';
 const savedImageStyleKey = 'emby-client-image-style';
 
@@ -126,6 +118,8 @@ const imageStyleOptions = [
 ];
 
 const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
+const isEmbyRoute = computed(() => route.path.startsWith('/emby'));
+const isEmbyLoginRoute = computed(() => route.name === 'emby-login');
 const activeLibrary = computed(() => libraries.value.find((item) => item.Id === activeLibraryId.value));
 const hasMoreMedia = computed(() => mediaItems.value.length < mediaTotalCount.value);
 const mediaTotalText = computed(() => {
@@ -157,7 +151,7 @@ const backToPreviousRoute = () => {
 };
 
 // 去掉末尾斜杠，和后端命令保持一致，避免重复拼接路径。
-const normalizedServerUrl = () => serverUrl.value.trim().replace(/\/+$/, '');
+const normalizedServerUrl = () => normalizeEmbyServerUrl(serverUrl.value);
 
 const hasPrimaryImage = (item: EmbyItem) => Boolean(item.ImageTags?.Primary || item.PrimaryImageTag);
 const hasBackdropImage = (item: EmbyItem) => Boolean(item.BackdropImageTags?.length);
@@ -172,25 +166,16 @@ const getErrorText = (error: unknown) => {
   return String(error || '未知错误');
 };
 
-// 记住密码只保存在本机 localStorage，方便下次打开页面时自动回填。
-const restoreSavedLogin = () => {
-  try {
-    const savedLogin = window.localStorage.getItem(savedLoginKey);
-    if (!savedLogin) return;
+// 从本机恢复 Emby token 会话；没有 token 时交给独立登录页处理。
+const restoreSavedSession = () => {
+  const savedSession = readSavedEmbySession();
+  if (!savedSession) return false;
 
-    const parsedLogin = JSON.parse(savedLogin) as {
-      serverUrl?: string;
-      username?: string;
-      password?: string;
-      rememberPassword?: boolean;
-    };
-    serverUrl.value = parsedLogin.serverUrl || serverUrl.value;
-    username.value = parsedLogin.username || '';
-    password.value = parsedLogin.password || '';
-    rememberPassword.value = Boolean(parsedLogin.rememberPassword);
-  } catch {
-    window.localStorage.removeItem(savedLoginKey);
-  }
+  serverUrl.value = savedSession.serverUrl;
+  accessToken.value = savedSession.accessToken;
+  userId.value = savedSession.userId;
+  currentUserName.value = savedSession.currentUserName;
+  return true;
 };
 
 // 排序条件单独保存到本机，下次打开页面时继续沿用上次选择。
@@ -250,74 +235,20 @@ const saveSortPreference = () => {
   }
 };
 
-// 登录成功后再写入密码，避免把输错的密码持久化到本机。
-const saveLoginPreference = () => {
-  try {
-    if (!rememberPassword.value) {
-      window.localStorage.removeItem(savedLoginKey);
-      return;
-    }
+const redirectToLogin = () => {
+  if (!isEmbyRoute.value || isEmbyLoginRoute.value) return;
 
-    window.localStorage.setItem(
-      savedLoginKey,
-      JSON.stringify({
-        serverUrl: normalizedServerUrl(),
-        username: username.value.trim(),
-        password: password.value,
-        rememberPassword: true,
-      }),
-    );
-  } catch {
-    ElMessage.warning('记住密码保存失败，请检查本机存储权限');
-  }
+  // 保留原 Emby 地址，登录成功后可以回到用户原本要打开的列表或详情页。
+  void router.replace({
+    name: 'emby-login',
+    query: { redirect: route.fullPath },
+  });
 };
 
-const handleRememberPasswordChange = (checked: string | number | boolean) => {
-  if (!checked) {
-    window.localStorage.removeItem(savedLoginKey);
-  }
-};
-
-// 登录成功后立即加载媒体库，并默认进入第一个媒体库。
-const handleLogin = async () => {
-  if (!serverUrl.value.trim() || !username.value.trim() || !password.value) {
-    ElMessage.warning('请填写 Emby 地址、用户名和密码');
-    return;
-  }
-
-  loginLoading.value = true;
-  errorMessage.value = '';
-  try {
-    const result = await invoke<EmbyAuthResponse>('emby_authenticate', {
-      serverUrl: normalizedServerUrl(),
-      username: username.value.trim(),
-      password: password.value,
-    });
-
-    if (!result.AccessToken || !result.User?.Id) {
-      throw new Error('Emby 登录响应缺少用户或 Token 信息');
-    }
-
-    accessToken.value = result.AccessToken;
-    userId.value = result.User.Id;
-    currentUserName.value = result.User.Name || username.value.trim();
-    saveLoginPreference();
-    if (!rememberPassword.value) {
-      password.value = '';
-    }
-    ElMessage.success('Emby 登录成功');
-    await loadLibraries();
-  } catch (error) {
-    errorMessage.value = getErrorText(error);
-    ElMessage.error(errorMessage.value);
-  } finally {
-    loginLoading.value = false;
-  }
-};
-
-// 重新进入登录态时清空当前页面数据，避免展示上一个账号的内容。
+// 退出登录时清空当前页面数据，避免展示上一个账号的内容。
 const handleLogout = () => {
   posterLoadVersion += 1;
+  clearSavedEmbySession();
   accessToken.value = '';
   userId.value = '';
   currentUserName.value = '';
@@ -326,9 +257,7 @@ const handleLogout = () => {
   resetMediaState();
   resetDetailState();
   errorMessage.value = '';
-  if (isEmbyDetailRoute.value) {
-    void router.replace({ name: 'emby' });
-  }
+  void router.replace({ name: 'emby-login' });
 };
 
 // 重置媒体分页数据，切换媒体库和刷新时都从第一页重新加载。
@@ -368,6 +297,10 @@ const loadLibraries = async () => {
   } catch (error) {
     errorMessage.value = getErrorText(error);
     ElMessage.error(errorMessage.value);
+    if (errorMessage.value.includes('HTTP 401') || errorMessage.value.includes('HTTP 403')) {
+      // token 失效或无权限时清理本机会话，让用户重新登录获取新的 AccessToken。
+      handleLogout();
+    }
   } finally {
     libraryLoading.value = false;
   }
@@ -593,43 +526,45 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
   }
 };
 
-restoreSavedLogin();
+restoreSavedSession();
 restoreSavedSort();
 restoreSavedImageStyle();
+
+watch(
+  () => route.fullPath,
+  async () => {
+    if (!isEmbyRoute.value) return;
+
+    if (!isLoggedIn.value) {
+      restoreSavedSession();
+    }
+
+    if (isEmbyLoginRoute.value) {
+      if (isLoggedIn.value) {
+        await router.replace({ name: 'emby' });
+      }
+      return;
+    }
+
+    if (!isLoggedIn.value) {
+      redirectToLogin();
+      return;
+    }
+
+    // 首次进入 Emby 页面或刷新后，使用已保存 token 直接加载媒体库。
+    if (libraries.value.length === 0 && !libraryLoading.value) {
+      await loadLibraries();
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <div class="emby-client">
-    <div v-if="!isLoggedIn" class="login-wrap">
-      <div class="login-panel">
-        <h2>Emby 登录</h2>
-        <div class="login-form">
-          <el-input v-model="serverUrl" placeholder="Emby 服务器地址" :disabled="loginLoading" />
-          <el-input v-model="username" placeholder="用户名" :disabled="loginLoading" />
-          <el-input
-            v-model="password"
-            placeholder="密码"
-            type="password"
-            show-password
-            :disabled="loginLoading"
-            @keyup.enter="handleLogin"
-          />
-          <el-checkbox
-            v-model="rememberPassword"
-            :disabled="loginLoading"
-            @change="handleRememberPasswordChange"
-          >
-            记住密码
-          </el-checkbox>
-          <el-button type="primary" :loading="loginLoading" :disabled="loginLoading" @click="handleLogin">
-            登录 Emby
-          </el-button>
-        </div>
-        <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
-      </div>
-    </div>
+    <EmbyLogin v-if="isEmbyLoginRoute" />
 
-    <div v-else class="emby-layout">
+    <div v-else-if="isLoggedIn" class="emby-layout">
       <aside class="emby-sidebar">
         <div class="sidebar-head">
           <div>
@@ -813,6 +748,8 @@ restoreSavedImageStyle();
         />
       </main>
     </div>
+
+    <div v-else class="state-box">正在检查 Emby 登录状态...</div>
   </div>
 </template>
 
@@ -825,44 +762,11 @@ restoreSavedImageStyle();
   background: #fff;
 }
 
-.login-wrap {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  box-sizing: border-box;
-}
-
-.login-panel {
-  width: min(420px, 100%);
-  padding: 22px;
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 4px 18px rgba(31, 41, 55, 0.08);
-}
-
-.login-panel h2,
 .media-toolbar h2 {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
   color: #303133;
-}
-
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 18px;
-}
-
-.error-text {
-  margin: 12px 0 0;
-  font-size: 13px;
-  color: #f56c6c;
-  line-height: 1.5;
 }
 
 .emby-layout {
