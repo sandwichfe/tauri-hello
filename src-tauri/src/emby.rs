@@ -200,6 +200,88 @@ pub async fn emby_get_item_detail(
 }
 
 #[tauri::command]
+pub async fn emby_get_person_detail(
+    server_url: String,
+    user_id: String,
+    person_id: String,
+    access_token: String,
+) -> Result<Value, String> {
+    let server_url = normalize_server_url(&server_url);
+    let client = Client::new();
+    let url = format!("{}/emby/Users/{}/Items/{}", server_url, user_id, person_id);
+    let fields = [
+        "Overview",
+        "Genres",
+        "Tags",
+        "Studios",
+        "ProviderIds",
+        "ExternalUrls",
+        "ProductionLocations",
+        "PremiereDate",
+        "DateCreated",
+        "PrimaryImageAspectRatio",
+        "BackdropImageTags",
+    ]
+    .join(",");
+
+    // 人物详情沿用 Emby item 详情接口，只读取页面展示需要的资料字段。
+    let response = client
+        .get(url)
+        .header("X-Emby-Token", access_token)
+        .query(&[("Fields", fields)])
+        .send()
+        .await
+        .map_err(request_error)?;
+
+    if !response.status().is_success() {
+        return Err(format!("获取人物详情失败：HTTP {}", response.status()));
+    }
+
+    response.json::<Value>().await.map_err(request_error)
+}
+
+#[tauri::command]
+pub async fn emby_get_person_items(
+    server_url: String,
+    user_id: String,
+    person_id: String,
+    access_token: String,
+    start_index: i64,
+    limit: i64,
+) -> Result<Value, String> {
+    let server_url = normalize_server_url(&server_url);
+    let client = Client::new();
+    let url = format!("{}/emby/Users/{}/Items", server_url, user_id);
+    let safe_start_index = start_index.max(0).to_string();
+    let safe_limit = limit.clamp(1, 100).to_string();
+    let fields = "ProductionYear,PrimaryImageAspectRatio,PremiereDate,DateCreated,CommunityRating";
+
+    // 按 PersonIds 查询该人物关联的影片，并分页返回给前端合并成完整列表。
+    let response = client
+        .get(url)
+        .header("X-Emby-Token", access_token)
+        .query(&[
+            ("Recursive", "true".to_string()),
+            ("IncludeItemTypes", "Movie,Series,Video,Episode".to_string()),
+            ("PersonIds", person_id),
+            ("Fields", fields.to_string()),
+            ("SortBy", "PremiereDate,SortName".to_string()),
+            ("SortOrder", "Descending".to_string()),
+            ("StartIndex", safe_start_index),
+            ("Limit", safe_limit),
+        ])
+        .send()
+        .await
+        .map_err(request_error)?;
+
+    if !response.status().is_success() {
+        return Err(format!("获取人物影片失败：HTTP {}", response.status()));
+    }
+
+    response.json::<Value>().await.map_err(request_error)
+}
+
+#[tauri::command]
 pub async fn emby_get_similar_items(
     server_url: String,
     user_id: String,
