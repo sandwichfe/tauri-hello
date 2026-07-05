@@ -86,12 +86,14 @@ const pageSize = 50;
 const mediaTotalCount = ref(0);
 const savedLoginKey = 'emby-client-login';
 const savedSortKey = 'emby-client-sort';
+const savedImageStyleKey = 'emby-client-image-style';
 
 const mediaTypeFilter = ref('');
 const searchKeyword = ref('');
 const productionYearFilter = ref<number>();
 const sortBy = ref('SortName');
 const sortOrder = ref('Ascending');
+const imageStyle = ref<'poster' | 'backdrop'>('poster');
 
 const mediaTypeOptions = [
   { label: '全部类型', value: '' },
@@ -100,16 +102,27 @@ const mediaTypeOptions = [
   { label: '视频', value: 'Video' },
 ];
 
+// 排序文案对齐 Emby Web 常用名称，减少同义字段造成的选择成本。
 const sortByOptions = [
-  { label: '标题', value: 'SortName' },
-  { label: '添加日期', value: 'DateCreated' },
+  { label: 'IMDb评分', value: 'CommunityRating' },
+  { label: '分辨率', value: 'Height' },
+  { label: '加入日期', value: 'DateCreated' },
   { label: '发行日期', value: 'PremiereDate' },
-  { label: '评分', value: 'CommunityRating' },
+  { label: '媒体容器', value: 'Container' },
+  { label: '播放日期', value: 'DatePlayed' },
+  { label: '播放时长', value: 'Runtime' },
+  { label: '播放次数', value: 'PlayCount' },
+  { label: '文件名', value: 'SortName' },
 ];
 
 const sortOrderOptions = [
   { label: '升序', value: 'Ascending' },
   { label: '降序', value: 'Descending' },
+];
+
+const imageStyleOptions = [
+  { label: '海报', value: 'poster' },
+  { label: '背景图', value: 'backdrop' },
 ];
 
 const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
@@ -147,6 +160,12 @@ const backToPreviousRoute = () => {
 const normalizedServerUrl = () => serverUrl.value.trim().replace(/\/+$/, '');
 
 const hasPrimaryImage = (item: EmbyItem) => Boolean(item.ImageTags?.Primary || item.PrimaryImageTag);
+const hasBackdropImage = (item: EmbyItem) => Boolean(item.BackdropImageTags?.length);
+// 列表图片样式决定当前卡片加载哪一种 Emby 图片资源。
+const currentListImageType = computed(() => (imageStyle.value === 'backdrop' ? 'Backdrop' : 'Primary'));
+const hasCurrentListImage = (item: EmbyItem) => (
+  imageStyle.value === 'backdrop' ? hasBackdropImage(item) : hasPrimaryImage(item)
+);
 
 const getErrorText = (error: unknown) => {
   if (error instanceof Error) return error.message;
@@ -192,6 +211,27 @@ const restoreSavedSort = () => {
     }
   } catch {
     window.localStorage.removeItem(savedSortKey);
+  }
+};
+
+// 媒体图片展示样式单独保存，避免和搜索、年份等临时查询条件混在一起。
+const restoreSavedImageStyle = () => {
+  try {
+    const savedImageStyle = window.localStorage.getItem(savedImageStyleKey);
+    if (imageStyleOptions.some((option) => option.value === savedImageStyle)) {
+      imageStyle.value = savedImageStyle as 'poster' | 'backdrop';
+    }
+  } catch {
+    window.localStorage.removeItem(savedImageStyleKey);
+  }
+};
+
+// 只持久化图片展示样式，列表内容仍由当前查询条件决定。
+const saveImageStylePreference = () => {
+  try {
+    window.localStorage.setItem(savedImageStyleKey, imageStyle.value);
+  } catch {
+    ElMessage.warning('图片样式保存失败，请检查本机存储权限');
   }
 };
 
@@ -405,7 +445,7 @@ const loadMediaPage = async (reset = false) => {
   }
 };
 
-// 筛选或排序变化时重置分页和海报状态，从第一页重新拉取。
+// 筛选、排序或图片样式变化时重置分页和列表图片状态，从第一页重新拉取。
 const reloadMediaByQuery = async () => {
   saveSortPreference();
 
@@ -421,6 +461,17 @@ const reloadMediaByQuery = async () => {
     mediaScrollRef.value.scrollTop = 0;
   }
   await loadMediaPage(true);
+};
+
+const handleImageStyleChange = async () => {
+  saveImageStylePreference();
+
+  if (!activeLibraryId.value || itemLoading.value || pageLoading.value) {
+    return;
+  }
+
+  // 图片样式变更后重新拉取第一页，确保列表图片标签和缓存类型一致。
+  await reloadMediaByQuery();
 };
 
 const resetMediaQuery = async () => {
@@ -507,9 +558,10 @@ const loadNextPageIfViewportNotFilled = () => {
   }
 };
 
-// 海报通过 Rust 下载到缓存目录，再用 asset 协议转成本地可访问地址。
+// 列表图片通过 Rust 下载到缓存目录，再用 asset 协议转成本地可访问地址。
 const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
-  const items = sourceItems.filter(hasPrimaryImage);
+  const imageType = currentListImageType.value;
+  const items = sourceItems.filter(hasCurrentListImage);
   if (items.length === 0) return;
 
   posterLoading.value = true;
@@ -522,15 +574,15 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
           serverUrl: normalizedServerUrl(),
           itemId: item.Id,
           accessToken: accessToken.value,
-          imageType: 'Primary',
+          imageType,
           imageIndex: 0,
-          maxWidth: 360,
+          maxWidth: imageType === 'Backdrop' ? 720 : 360,
         });
         if (version === posterLoadVersion) {
           posterMap.value[item.Id] = convertFileSrc(imagePath);
         }
       } catch {
-        // 单张海报失败不影响整个媒体库列表展示。
+        // 单张列表图片失败不影响整个媒体库列表展示。
       }
     }
   });
@@ -543,6 +595,7 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
 
 restoreSavedLogin();
 restoreSavedSort();
+restoreSavedImageStyle();
 </script>
 
 <template>
@@ -682,6 +735,20 @@ restoreSavedSort();
                 :value="option.value"
               />
             </el-select>
+            <el-select
+              v-model="imageStyle"
+              class="query-order"
+              placeholder="样式"
+              :disabled="itemLoading || pageLoading || !activeLibraryId"
+              @change="handleImageStyleChange"
+            >
+              <el-option
+                v-for="option in imageStyleOptions"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
             <el-button :disabled="itemLoading || pageLoading || !activeLibraryId" @click="reloadMediaByQuery">
               筛选
             </el-button>
@@ -694,7 +761,7 @@ restoreSavedSort();
           <div v-else-if="errorMessage && mediaItems.length === 0" class="state-box error-state">{{ errorMessage }}</div>
           <el-empty v-else-if="mediaItems.length === 0" description="暂无媒体" />
           <div v-else ref="mediaScrollRef" class="poster-scroll" @scroll="handleMediaScroll">
-            <div class="poster-grid">
+            <div :class="['poster-grid', { 'backdrop-grid': imageStyle === 'backdrop' }]">
               <button
                 v-for="item in mediaItems"
                 :key="item.Id"
@@ -702,11 +769,11 @@ restoreSavedSort();
                 type="button"
                 @click="openMediaDetail(item)"
               >
-                <div class="poster-box">
+                <div :class="['poster-box', { 'backdrop-box': imageStyle === 'backdrop' }]">
                   <img v-if="posterMap[item.Id]" :src="posterMap[item.Id]" :alt="item.Name" loading="lazy" />
                   <div v-else class="poster-placeholder">
                     <el-icon>
-                      <Picture v-if="hasPrimaryImage(item)" />
+                      <Picture v-if="hasCurrentListImage(item)" />
                       <VideoCamera v-else />
                     </el-icon>
                   </div>
@@ -975,6 +1042,10 @@ restoreSavedSort();
   box-sizing: border-box;
 }
 
+.backdrop-grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
 .media-card {
   min-width: 0;
   padding: 0;
@@ -997,6 +1068,10 @@ restoreSavedSort();
   overflow: hidden;
   background: #eef2f7;
   box-shadow: 0 2px 8px rgba(31, 41, 55, 0.12);
+}
+
+.backdrop-box {
+  aspect-ratio: 16 / 9;
 }
 
 .poster-box img {
@@ -1062,6 +1137,10 @@ restoreSavedSort();
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
     gap: 14px 12px;
     padding: 14px;
+  }
+
+  .backdrop-grid {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
 
   .media-query-bar {

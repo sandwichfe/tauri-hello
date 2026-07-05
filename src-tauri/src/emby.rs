@@ -102,10 +102,16 @@ pub async fn emby_get_library_items(
         Some("Video") => "Video",
         _ => "Movie,Series,Video",
     };
+    // 排序字段只允许来自前端下拉项的白名单，避免把任意参数透传给 Emby。
     let safe_sort_by = match sort_by.as_deref() {
         Some("DateCreated") => "DateCreated",
         Some("PremiereDate") => "PremiereDate",
         Some("CommunityRating") => "CommunityRating",
+        Some("Height") => "Height",
+        Some("Container") => "Container",
+        Some("DatePlayed") => "DatePlayed",
+        Some("PlayCount") => "PlayCount",
+        Some("Runtime") => "Runtime",
         _ => "SortName",
     };
     let safe_sort_order = match sort_order.as_deref() {
@@ -120,9 +126,11 @@ pub async fn emby_get_library_items(
         ("IncludeItemTypes", include_item_types.to_string()),
         (
             "Fields",
-            "ProductionYear,PrimaryImageAspectRatio,PremiereDate,DateCreated,CommunityRating"
+            // 列表展示和图片样式切换需要这些字段；排序字段由 SortBy 交给 Emby 服务端处理。
+            "ProductionYear,PrimaryImageAspectRatio,PremiereDate,DateCreated,CommunityRating,RunTimeTicks,Width,Height"
                 .to_string(),
         ),
+        ("EnableImageTypes", "Primary,Backdrop".to_string()),
         ("SortBy", safe_sort_by.to_string()),
         ("SortOrder", safe_sort_order.to_string()),
         ("StartIndex", safe_start_index),
