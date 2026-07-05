@@ -5,8 +5,9 @@ import ResourceManager from './ResourceManager.vue';
 import GitProxyManager from './GitProxyManager.vue';
 import VideoConverter from './VideoConverter.vue';
 import EmbyClient from './EmbyClient.vue';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { useRoute, useRouter } from 'vue-router';
 
 
 // 系统设置的缩放率
@@ -19,6 +20,39 @@ const tabsContentHeight = computed(() => `${(windowsHeight.value/scaleFactor.val
 
 // 使用 TabsInstance 类型声明 ref
 const tabsRef = ref<TabsInstance | null>(null);
+const route = useRoute();
+const router = useRouter();
+const activeTabName = ref('git');
+
+// Emby 详情路由仍然显示在主页面 Tab 内，避免详情页脱离原来的页面结构。
+const isEmbyRoute = computed(() => route.path.startsWith('/emby'));
+
+const handleTabChange = (tabName: string | number) => {
+  if (tabName === 'emby' && !isEmbyRoute.value) {
+    void router.push({ name: 'emby' });
+    return;
+  }
+
+  if (tabName !== 'emby' && isEmbyRoute.value) {
+    void router.push({ name: 'main' });
+  }
+};
+
+watch(
+  isEmbyRoute,
+  (isEmby) => {
+    // 直接打开 /emby 或详情路由时，自动切到 Emby 标签页。
+    if (isEmby) {
+      activeTabName.value = 'emby';
+      return;
+    }
+
+    if (activeTabName.value === 'emby') {
+      activeTabName.value = 'git';
+    }
+  },
+  { immediate: true },
+);
 
 // 更新 Tab Content 高度的函数（添加防抖）
 const updateTabContentHeight = async () => {
@@ -76,29 +110,36 @@ onUnmounted(() => {
 <template>
   <div class="container">
     <!-- Tabs组件 -->
-    <el-tabs type="card" class="tabs" ref="tabsRef" style="height: 100%;">
+    <el-tabs
+      v-model="activeTabName"
+      type="card"
+      class="tabs"
+      ref="tabsRef"
+      style="height: 100%;"
+      @tab-change="handleTabChange"
+    >
       <!-- 代理管理 Tab -->
-      <el-tab-pane label="Git代理管理">
+      <el-tab-pane label="Git代理管理" name="git">
         <GitProxyManager />
       </el-tab-pane>
 
       <!-- 资源管理 Tab -->
-      <el-tab-pane label="资源管理">
+      <el-tab-pane label="资源管理" name="resource">
         <ResourceManager />
       </el-tab-pane>
 
       <!-- 视频转换 Tab -->
-      <el-tab-pane label="视频转换">
+      <el-tab-pane label="视频转换" name="video">
         <VideoConverter />
       </el-tab-pane>
 
       <!-- Emby客户端 Tab -->
-      <el-tab-pane label="Emby客户端">
+      <el-tab-pane label="Emby客户端" name="emby">
         <EmbyClient />
       </el-tab-pane>
 
       <!-- 设置 Tab -->
-      <el-tab-pane label="设置">
+      <el-tab-pane label="设置" name="settings">
         <div style="display: flex;  flex-direction: column;">
           <h2>设置</h2>
           <p>这里是设置页面的内容。</p>

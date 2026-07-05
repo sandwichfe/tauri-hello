@@ -10,6 +10,7 @@ import {
 } from '@element-plus/icons-vue';
 import EmbyMediaDetail from './EmbyMediaDetail.vue';
 import EmbyPersonDetail from './EmbyPersonDetail.vue';
+import { useRoute, useRouter } from 'vue-router';
 
 // Emby 登录接口返回结构，只声明页面当前需要使用的字段。
 interface EmbyAuthResponse {
@@ -68,12 +69,11 @@ const libraries = ref<EmbyItem[]>([]);
 const activeLibraryId = ref('');
 const mediaItems = ref<EmbyItem[]>([]);
 const posterMap = ref<Record<string, string>>({});
-const selectedItemId = ref('');
-const selectedPosterUrl = ref('');
-const selectedPersonId = ref('');
-const selectedPersonName = ref('');
-const selectedPersonPosterUrl = ref('');
+const routePosterMap = ref<Record<string, string>>({});
+const routePersonMap = ref<Record<string, { name: string; posterUrl: string }>>({});
 const mediaScrollRef = ref<HTMLElement | null>(null);
+const route = useRoute();
+const router = useRouter();
 
 const loginLoading = ref(false);
 const libraryLoading = ref(false);
@@ -120,6 +120,28 @@ const mediaTotalText = computed(() => {
   if (mediaTotalCount.value > 0) return `已加载 ${mediaItems.value.length} / ${mediaTotalCount.value} 项`;
   return `共 ${mediaItems.value.length} 项`;
 });
+const getRouteParam = (value: string | string[] | undefined) => {
+  if (Array.isArray(value)) return value[0] || '';
+  return value || '';
+};
+const routeItemId = computed(() => (route.name === 'emby-media' ? getRouteParam(route.params.itemId) : ''));
+const routePersonId = computed(() => (route.name === 'emby-person' ? getRouteParam(route.params.personId) : ''));
+const routePersonInfo = computed(() => routePersonMap.value[routePersonId.value]);
+const routePosterUrl = computed(() => {
+  if (!routeItemId.value) return '';
+  return routePosterMap.value[routeItemId.value] || posterMap.value[routeItemId.value] || '';
+});
+const isEmbyDetailRoute = computed(() => route.name === 'emby-media' || route.name === 'emby-person');
+
+// 详情页的返回交给路由历史处理；直接打开详情页时退回 Emby 列表。
+const backToPreviousRoute = () => {
+  if (window.history.state?.back) {
+    router.back();
+    return;
+  }
+
+  void router.push({ name: 'emby' });
+};
 
 // 去掉末尾斜杠，和后端命令保持一致，避免重复拼接路径。
 const normalizedServerUrl = () => serverUrl.value.trim().replace(/\/+$/, '');
@@ -264,6 +286,9 @@ const handleLogout = () => {
   resetMediaState();
   resetDetailState();
   errorMessage.value = '';
+  if (isEmbyDetailRoute.value) {
+    void router.replace({ name: 'emby' });
+  }
 };
 
 // 重置媒体分页数据，切换媒体库和刷新时都从第一页重新加载。
@@ -277,11 +302,8 @@ const resetMediaState = () => {
 
 // 切换媒体库或返回列表时清理详情页状态，避免旧媒体信息短暂残留。
 const resetDetailState = () => {
-  selectedItemId.value = '';
-  selectedPosterUrl.value = '';
-  selectedPersonId.value = '';
-  selectedPersonName.value = '';
-  selectedPersonPosterUrl.value = '';
+  routePosterMap.value = {};
+  routePersonMap.value = {};
 };
 
 const loadLibraries = async () => {
@@ -298,7 +320,7 @@ const loadLibraries = async () => {
     libraries.value = result.Items || [];
 
     if (libraries.value.length > 0) {
-      await selectLibrary(libraries.value[0].Id);
+      await selectLibrary(libraries.value[0].Id, false);
     } else {
       activeLibraryId.value = '';
       resetMediaState();
@@ -311,9 +333,16 @@ const loadLibraries = async () => {
   }
 };
 
-const selectLibrary = async (libraryId: string) => {
+const selectLibrary = async (libraryId: string, navigateToList = true) => {
   if (!libraryId || (activeLibraryId.value === libraryId && mediaItems.value.length > 0)) {
+    if (libraryId && navigateToList && isEmbyDetailRoute.value) {
+      await router.push({ name: 'emby' });
+    }
     return;
+  }
+
+  if (navigateToList && isEmbyDetailRoute.value) {
+    await router.push({ name: 'emby' });
   }
 
   activeLibraryId.value = libraryId;
@@ -416,39 +445,43 @@ const refreshCurrentLibrary = async () => {
 const openMediaDetail = (item: EmbyItem) => {
   if (!item.Id) return;
 
-  selectedItemId.value = item.Id;
-  selectedPosterUrl.value = posterMap.value[item.Id] || '';
-  selectedPersonId.value = '';
-  selectedPersonName.value = '';
-  selectedPersonPosterUrl.value = '';
+  routePosterMap.value[item.Id] = posterMap.value[item.Id] || '';
+  void router.push({ name: 'emby-media', params: { itemId: item.Id } });
 };
 
 const closeMediaDetail = () => {
-  resetDetailState();
+  backToPreviousRoute();
 };
 
 const openPersonDetail = (person: EmbyPerson, posterUrl?: string) => {
   if (!person.Id) return;
 
   // 人物详情保持在 Emby 客户端内部，复用当前登录态和当前影片上下文。
-  selectedPersonId.value = person.Id;
-  selectedPersonName.value = person.Name || '';
-  selectedPersonPosterUrl.value = posterUrl || '';
+  routePersonMap.value[person.Id] = {
+    name: person.Name || '',
+    posterUrl: posterUrl || '',
+  };
+  void router.push({ name: 'emby-person', params: { personId: person.Id } });
 };
 
 const closePersonDetail = () => {
-  selectedPersonId.value = '';
-  selectedPersonName.value = '';
-  selectedPersonPosterUrl.value = '';
+  backToPreviousRoute();
 };
 
 const openMediaFromPerson = (item: EmbyItem, posterUrl?: string) => {
   if (!item.Id) return;
 
-  // 从人物页进入作品详情时关闭人物页，后续详情加载仍由 EmbyMediaDetail 负责。
-  selectedItemId.value = item.Id;
-  selectedPosterUrl.value = posterUrl || '';
-  closePersonDetail();
+  // 从人物页进入作品详情时写入新的路由历史，浏览器回退可回到人物页。
+  routePosterMap.value[item.Id] = posterUrl || '';
+  void router.push({ name: 'emby-media', params: { itemId: item.Id } });
+};
+
+const openMediaFromDetail = (item: EmbyItem, posterUrl?: string) => {
+  if (!item.Id) return;
+
+  // 详情页内继续打开影片时也写入路由历史，保证回退能回到上一部影片。
+  routePosterMap.value[item.Id] = posterUrl || '';
+  void router.push({ name: 'emby-media', params: { itemId: item.Id } });
 };
 
 const handleMediaScroll = () => {
@@ -570,7 +603,7 @@ restoreSavedSort();
       </aside>
 
       <main class="emby-main">
-        <template v-if="!selectedItemId && !selectedPersonId">
+        <template v-if="!routeItemId && !routePersonId">
           <div class="media-toolbar">
             <div>
               <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
@@ -689,13 +722,13 @@ restoreSavedSort();
         </template>
 
         <EmbyPersonDetail
-          v-else-if="selectedPersonId"
+          v-else-if="routePersonId"
           :server-url="normalizedServerUrl()"
           :user-id="userId"
           :access-token="accessToken"
-          :person-id="selectedPersonId"
-          :person-name="selectedPersonName"
-          :person-poster-url="selectedPersonPosterUrl"
+          :person-id="routePersonId"
+          :person-name="routePersonInfo?.name || ''"
+          :person-poster-url="routePersonInfo?.posterUrl || ''"
           @back="closePersonDetail"
           @open-media="openMediaFromPerson"
         />
@@ -705,10 +738,11 @@ restoreSavedSort();
           :server-url="normalizedServerUrl()"
           :user-id="userId"
           :access-token="accessToken"
-          :item-id="selectedItemId"
-          :poster-url="selectedPosterUrl"
+          :item-id="routeItemId"
+          :poster-url="routePosterUrl"
           @back="closeMediaDetail"
           @person-click="openPersonDetail"
+          @media-click="openMediaFromDetail"
         />
       </main>
     </div>

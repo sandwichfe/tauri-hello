@@ -31,6 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'back'): void;
   (event: 'person-click', person: EmbyPerson, posterUrl?: string): void;
+  (event: 'media-click', item: EmbyItem, posterUrl?: string): void;
 }>();
 
 interface EmbyItem {
@@ -475,9 +476,8 @@ const loadMediaDetail = async (itemId: string) => {
 const openSimilarDetail = (item: EmbyItem) => {
   if (!item.Id || detailLoading.value) return;
 
-  // 类似内容在详情页内继续打开，避免把详情加载逻辑回写到列表页。
-  activePosterUrl.value = similarPosterMap.value[item.Id] || '';
-  void loadMediaDetail(item.Id);
+  // 类似内容交给父组件写入路由历史，保证回退能回到上一部影片。
+  emit('media-click', item, similarPosterMap.value[item.Id] || '');
 };
 
 const handleSimilarClick = (item: EmbyItem) => {

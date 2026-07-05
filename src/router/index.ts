@@ -9,6 +9,21 @@ const routes = [
     component: MainView
   },
   {
+    path: '/emby',
+    name: 'emby',
+    component: MainView
+  },
+  {
+    path: '/emby/media/:itemId',
+    name: 'emby-media',
+    component: MainView
+  },
+  {
+    path: '/emby/person/:personId',
+    name: 'emby-person',
+    component: MainView
+  },
+  {
     path: '/file-classifier',
     name: 'file-classifier',
     component: FileClassifierView
