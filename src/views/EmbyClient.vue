@@ -29,6 +29,8 @@ interface EmbyItem {
   RunTimeTicks?: number;
   OfficialRating?: string;
   ChildCount?: number;
+  Width?: number;
+  Height?: number;
   PrimaryImageTag?: string;
   ImageTags?: {
     Primary?: string;
@@ -160,6 +162,19 @@ const currentListImageType = computed(() => (imageStyle.value === 'backdrop' ? '
 const hasCurrentListImage = (item: EmbyItem) => (
   imageStyle.value === 'backdrop' ? hasBackdropImage(item) : hasPrimaryImage(item)
 );
+
+// 画质角标只展示常见的 4K、1080、720，其他分辨率保持列表干净不显示。
+const getMediaQualityLabel = (item: EmbyItem) => {
+  const width = item.Width || 0;
+  const height = item.Height || 0;
+  if (!width && !height) return '';
+
+  // 宽银幕视频常会裁掉上下黑边，优先用宽度兜底识别常见来源规格。
+  if (width >= 3800 || height >= 2000) return '4K';
+  if ((height >= 1000 && height < 1400) || (width >= 1900 && width < 3800 && height < 1400)) return '1080';
+  if ((height >= 700 && height < 1000) || (width >= 1200 && width < 1900 && height < 1000)) return '720';
+  return '';
+};
 
 const getErrorText = (error: unknown) => {
   if (error instanceof Error) return error.message;
@@ -712,6 +727,7 @@ watch(
                       <VideoCamera v-else />
                     </el-icon>
                   </div>
+                  <span v-if="getMediaQualityLabel(item)" class="quality-badge">{{ getMediaQualityLabel(item) }}</span>
                 </div>
                 <div class="media-name" :title="item.Name">{{ item.Name }}</div>
                 <div class="media-year">{{ item.ProductionYear || '-' }}</div>
@@ -966,6 +982,7 @@ watch(
 }
 
 .poster-box {
+  position: relative;
   width: 100%;
   aspect-ratio: 2 / 3;
   border-radius: 8px;
@@ -995,6 +1012,25 @@ watch(
 
 .poster-placeholder .el-icon {
   font-size: 32px;
+}
+
+.quality-badge {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  min-width: 34px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  border-radius: 5px;
+  box-sizing: border-box;
+  background: rgba(17, 24, 39, 0.72);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  pointer-events: none;
 }
 
 .media-name {
