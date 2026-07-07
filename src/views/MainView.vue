@@ -27,8 +27,7 @@ const currentTitle = computed(() => String(route.meta.title || '工具箱'));
 <template>
   <el-container class="app-shell">
     <el-header class="app-header">
-      <div class="app-brand">Tauri 工具箱</div>
-      <div class="app-title">{{ currentTitle }}</div>
+      <div class="app-brand">{{ currentTitle }}</div>
     </el-header>
 
     <el-container class="app-body">
@@ -94,13 +93,6 @@ const currentTitle = computed(() => String(route.meta.title || '工具箱'));
   font-size: 15px;
   font-weight: 700;
   color: #111827;
-}
-
-.app-title {
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: #4b5563;
 }
 
 .app-body {
