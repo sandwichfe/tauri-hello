@@ -38,6 +38,25 @@ const routes = [
         component: EmbyClient,
         meta: { title: 'Emby' }
       },
+      // Emby 的子页面仍挂在主布局内，由 EmbyClient 根据当前路由切换内容。
+      {
+        path: 'emby/login',
+        name: 'emby-login',
+        component: EmbyClient,
+        meta: { title: 'Emby' }
+      },
+      {
+        path: 'emby/media/:itemId',
+        name: 'emby-media',
+        component: EmbyClient,
+        meta: { title: 'Emby' }
+      },
+      {
+        path: 'emby/person/:personId',
+        name: 'emby-person',
+        component: EmbyClient,
+        meta: { title: 'Emby' }
+      },
       {
         path: 'settings',
         name: 'settings',
@@ -45,27 +64,6 @@ const routes = [
         meta: { title: '设置' }
       }
     ]
-  },
-  {
-    path: '/emby',
-    name: 'emby',
-    component: MainView
-  },
-  // Emby 登录页独立路由，仍显示在主页面的 Emby Tab 容器内。
-  {
-    path: '/emby/login',
-    name: 'emby-login',
-    component: MainView
-  },
-  {
-    path: '/emby/media/:itemId',
-    name: 'emby-media',
-    component: MainView
-  },
-  {
-    path: '/emby/person/:personId',
-    name: 'emby-person',
-    component: MainView
   },
   {
     path: '/file-classifier',
