@@ -1052,7 +1052,7 @@ watch(
 .emby-layout {
   height: 100%;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr); /* 桌面端侧栏略收窄，给右侧媒体区域留出更多空间。 */
   box-sizing: border-box; /* 避免顶部边框叠加到 100% 高度外触发页面级滚动条。 */
   overflow: hidden;
   border-top: 1px solid #ebeef5;
