@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import {
@@ -91,6 +91,7 @@ const videoTypeFilter = ref('');
 const searchKeyword = ref('');
 const searchExpanded = ref(false);
 const toolbarSearchInputRef = ref<{ focus: () => void } | null>(null);
+const toolbarSearchRef = ref<HTMLElement | null>(null);
 const productionYearFilter = ref<number>();
 const sortBy = ref('SortName');
 const sortOrder = ref('Ascending');
@@ -476,7 +477,6 @@ const applySearchQuery = async () => {
 
 const resetSearchQuery = async () => {
   searchKeyword.value = '';
-  searchExpanded.value = false;
   await reloadMediaByQuery();
 };
 
@@ -486,6 +486,24 @@ const expandToolbarSearch = async () => {
   await nextTick();
   toolbarSearchInputRef.value?.focus();
 };
+
+// 点击工具栏搜索区域外的空白处时自动收回，避免展开态长期占位。
+const handleDocumentPointerDown = (event: PointerEvent) => {
+  if (!searchExpanded.value) return;
+
+  const target = event.target as Node | null;
+  if (target && toolbarSearchRef.value?.contains(target)) return;
+
+  searchExpanded.value = false;
+};
+
+onMounted(() => {
+  document.addEventListener('pointerdown', handleDocumentPointerDown, true);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
+});
 
 const updateMediaTypeFilter = async (value: string) => {
   if (mediaTypeFilter.value === value) return;
@@ -547,7 +565,6 @@ const resetMediaQuery = async () => {
   mediaMarkFilter.value = '';
   videoTypeFilter.value = '';
   searchKeyword.value = '';
-  searchExpanded.value = false;
   productionYearFilter.value = undefined;
   sortBy.value = 'SortName';
   sortOrder.value = 'Ascending';
@@ -727,10 +744,10 @@ watch(
               <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
               <span>{{ mediaTotalText }}<template v-if="posterLoading">，海报加载中...</template></span>
             </div>
-            <div class="toolbar-search">
-              <el-tooltip v-if="!searchExpanded && !searchKeyword.trim()" content="搜索媒体" placement="top">
+            <div ref="toolbarSearchRef" class="toolbar-search">
+              <el-tooltip v-if="!searchExpanded" content="搜索媒体" placement="top">
                 <el-button
-                  class="toolbar-search-trigger"
+                  :class="['toolbar-search-trigger', { active: searchKeyword.trim() }]"
                   :icon="Search"
                   :disabled="mediaQueryDisabled"
                   circle
@@ -1173,6 +1190,12 @@ watch(
   border-color: #409eff;
   color: #1677d2;
   background: #f5f9ff;
+}
+
+.toolbar-search-trigger.active {
+  border-color: #1677ff;
+  color: #1677ff;
+  background: #eef5ff;
 }
 
 /* 展开后的搜索框占用原工具按钮位置向左延展，避免挤压左侧标题信息。 */
