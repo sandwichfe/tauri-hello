@@ -89,7 +89,7 @@ fn my_custom_command(command: String) -> String {
         .expect("Failed to execute command");
 
     // 打印传入的命令（可选）
-    println!("Command Input: {}", full_command);
+    // println!("Command Input: {}", full_command);
 
     // 打印命令的输出（如果有输出）
     if !output.stdout.is_empty() {
