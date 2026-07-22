@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import Artplayer from 'artplayer';
 import { ElMessage } from 'element-plus';
+import Hls from 'hls.js';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,6 +19,7 @@ import {
   Star,
   User,
   VideoCamera,
+  VideoPlay,
 } from '@element-plus/icons-vue';
 
 // 详情页只接收列表页已有的登录上下文，不再把详情逻辑写在 EmbyClient.vue。
@@ -105,6 +108,7 @@ interface EmbyMediaStream {
 }
 
 interface EmbyMediaSource {
+  Id?: string;
   Path?: string;
   Container?: string;
   Size?: number;
@@ -140,12 +144,17 @@ const detailImageMap = ref<Record<string, string>>({});
 const personImageMap = ref<Record<string, string>>({});
 const similarPosterMap = ref<Record<string, string>>({});
 const detailScrollRef = ref<HTMLElement | null>(null);
+const playerContainerRef = ref<HTMLDivElement | null>(null);
 
 const detailLoading = ref(false);
 const detailImageLoading = ref(false);
 const detailErrorMessage = ref('');
+const playerVisible = ref(false);
 let detailLoadVersion = 0;
 let preventSimilarClick = false;
+let artPlayer: Artplayer | null = null;
+let hlsPlayer: Hls | null = null;
+let playbackErrorShown = false;
 
 const horizontalDragState = {
   target: null as HTMLElement | null,
@@ -159,6 +168,7 @@ const videoStreams = computed(() => activeMediaSource.value?.MediaStreams?.filte
 const audioStreams = computed(() => activeMediaSource.value?.MediaStreams?.filter((stream) => stream.Type === 'Audio') || []);
 const mainVideoStream = computed(() => videoStreams.value[0]);
 const mainAudioStream = computed(() => audioStreams.value.find((stream) => stream.IsDefault) || audioStreams.value[0]);
+const canPlayDetail = computed(() => Boolean(detailItem.value?.Id && activeMediaSource.value));
 const detailBackgroundImage = computed(() => {
   const backdrop = detailImageRefs.value.find((image) => image.type === 'Backdrop');
   if (backdrop && detailImageMap.value[backdrop.key]) return detailImageMap.value[backdrop.key];
@@ -193,8 +203,97 @@ const itemInfoRows = computed(() => {
   ].filter((row) => row.value);
 });
 
-// 去掉末尾斜杠，和后端命令保持一致，避免重复拼接路径。
-const normalizedServerUrl = () => props.serverUrl.trim().replace(/\/+$/, '');
+// 去掉末尾斜杠和可选的 /emby，和后端命令保持一致，避免重复拼接路径。
+const normalizedServerUrl = () => props.serverUrl.trim().replace(/\/+$/, '').replace(/\/emby$/i, '');
+
+const destroyPlayer = () => {
+  hlsPlayer?.destroy();
+  hlsPlayer = null;
+  artPlayer?.destroy();
+  artPlayer = null;
+};
+
+const showPlaybackError = () => {
+  if (playbackErrorShown) return;
+
+  playbackErrorShown = true;
+  ElMessage.error('视频播放失败，请检查 Emby 转码设置或网络连接');
+};
+
+const buildPlaybackUrl = () => {
+  const item = detailItem.value;
+  if (!item?.Id) return '';
+
+  // 使用 Emby HLS 转码统一输出 H.264/AAC，兼容 WebView2 无法直接播放的 MKV、HEVC 等媒体。
+  const url = new URL(`${normalizedServerUrl()}/emby/Videos/${encodeURIComponent(item.Id)}/master.m3u8`);
+  url.searchParams.set('api_key', props.accessToken);
+  url.searchParams.set('DeviceId', 'sandwich-littletool-tauri');
+  url.searchParams.set('UserId', props.userId);
+  url.searchParams.set(
+    'PlaySessionId',
+    typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  );
+  url.searchParams.set('VideoCodec', 'h264');
+  url.searchParams.set('AudioCodec', 'aac');
+  url.searchParams.set('SegmentContainer', 'ts');
+  url.searchParams.set('TranscodingMaxAudioChannels', '2');
+  if (activeMediaSource.value?.Id) {
+    url.searchParams.set('MediaSourceId', activeMediaSource.value.Id);
+  }
+  return url.toString();
+};
+
+const initializePlayer = () => {
+  const container = playerContainerRef.value;
+  const playbackUrl = buildPlaybackUrl();
+  if (!container || !playbackUrl) return;
+
+  destroyPlayer();
+  playbackErrorShown = false;
+  artPlayer = new Artplayer({
+    container,
+    url: playbackUrl,
+    type: 'm3u8',
+    poster: detailBackgroundImage.value || detailPrimaryPoster.value,
+    theme: '#e50914',
+    autoplay: true,
+    pip: true,
+    playbackRate: true,
+    setting: true,
+    fullscreen: true,
+    fullscreenWeb: true,
+    hotkey: true,
+    mutex: true,
+    moreVideoAttr: {
+      playsInline: true,
+    },
+    customType: {
+      m3u8(video, url) {
+        if (Hls.isSupported()) {
+          hlsPlayer = new Hls({ enableWorker: false });
+          hlsPlayer.on(Hls.Events.ERROR, (_event, data) => {
+            if (data.fatal) showPlaybackError();
+          });
+          hlsPlayer.loadSource(url);
+          hlsPlayer.attachMedia(video);
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = url;
+        } else {
+          showPlaybackError();
+        }
+      },
+    },
+  });
+  artPlayer.on('video:error', showPlaybackError);
+};
+
+const openPlayer = () => {
+  if (!canPlayDetail.value) {
+    ElMessage.warning('当前条目没有可播放的媒体源');
+    return;
+  }
+  playerVisible.value = true;
+};
 
 const hasPrimaryImage = (item: EmbyItem) => Boolean(item.ImageTags?.Primary || item.PrimaryImageTag);
 
@@ -495,6 +594,8 @@ const handlePersonClick = (person: EmbyPerson) => {
 watch(
   () => props.itemId,
   (itemId) => {
+    playerVisible.value = false;
+    destroyPlayer();
     activePosterUrl.value = props.posterUrl || '';
     void loadMediaDetail(itemId);
   },
@@ -558,6 +659,7 @@ const scrollHorizontalList = (event: MouseEvent, direction: -1 | 1) => {
 // 组件卸载时让未完成的异步图片加载失效，避免返回列表后继续写入旧状态。
 onUnmounted(() => {
   detailLoadVersion += 1;
+  destroyPlayer();
 });
 </script>
 
@@ -593,6 +695,19 @@ onUnmounted(() => {
                 <el-icon v-if="row.label === '评分'"><Star /></el-icon>
                 {{ row.value }}
               </span>
+            </div>
+            <div class="detail-actions">
+              <el-button
+                :icon="VideoPlay"
+                class="play-button"
+                type="primary"
+                size="large"
+                :disabled="!canPlayDetail"
+                :title="canPlayDetail ? `播放 ${detailItem.Name}` : '暂无可播放媒体源'"
+                @click="openPlayer"
+              >
+                播放
+              </el-button>
             </div>
             <p v-if="detailItem.Overview" class="detail-overview">{{ detailItem.Overview }}</p>
           </section>
@@ -770,6 +885,19 @@ onUnmounted(() => {
         </div>
       </section>
     </div>
+
+    <el-dialog
+      v-model="playerVisible"
+      class="media-player-dialog"
+      :title="detailItem?.Name || '视频播放'"
+      width="min(1120px, calc(100vw - 32px))"
+      align-center
+      destroy-on-close
+      @opened="initializePlayer"
+      @closed="destroyPlayer"
+    >
+      <div ref="playerContainerRef" class="media-player" role="region" aria-label="视频播放器"></div>
+    </el-dialog>
   </div>
 </template>
 
@@ -890,6 +1018,34 @@ onUnmounted(() => {
 
 .detail-facts .el-icon {
   color: #f56c6c;
+}
+
+.detail-actions {
+  margin-top: 18px;
+}
+
+.play-button {
+  min-width: 112px;
+  min-height: 44px;
+  border-color: #e50914;
+  background: #e50914;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.play-button:not(.is-disabled):hover,
+.play-button:not(.is-disabled):focus-visible {
+  border-color: #f23b44;
+  background: #f23b44;
+}
+
+.play-button:not(.is-disabled):focus-visible {
+  box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.32);
+}
+
+.play-button.is-disabled {
+  cursor: not-allowed;
 }
 
 .detail-overview {
@@ -1166,6 +1322,34 @@ onUnmounted(() => {
 .stream-card dd {
   color: rgba(255, 255, 255, 0.82);
   word-break: break-word;
+}
+
+:global(.media-player-dialog) {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0c0d0f;
+}
+
+:global(.media-player-dialog .el-dialog__header) {
+  margin: 0;
+  padding: 14px 52px 14px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+:global(.media-player-dialog .el-dialog__title),
+:global(.media-player-dialog .el-dialog__close) {
+  color: #f5f7fa;
+}
+
+:global(.media-player-dialog .el-dialog__body) {
+  padding: 0;
+}
+
+.media-player {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: calc(100vh - 126px);
+  background: #000;
 }
 
 @media (max-width: 720px) {
