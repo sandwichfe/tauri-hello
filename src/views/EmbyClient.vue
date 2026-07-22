@@ -7,7 +7,6 @@ import {
   Check,
   Folder,
   Picture,
-  Refresh,
   Search,
   VideoCamera,
 } from '@element-plus/icons-vue';
@@ -90,11 +89,12 @@ const mediaStatusFilter = ref('');
 const mediaMarkFilter = ref('');
 const videoTypeFilter = ref('');
 const searchKeyword = ref('');
+const searchExpanded = ref(false);
+const toolbarSearchInputRef = ref<{ focus: () => void } | null>(null);
 const productionYearFilter = ref<number>();
 const sortBy = ref('SortName');
 const sortOrder = ref('Ascending');
 const imageStyle = ref<'poster' | 'backdrop'>('poster');
-const searchPopoverVisible = ref(false);
 const filterPopoverVisible = ref(false);
 const sortPopoverVisible = ref(false);
 const layoutPopoverVisible = ref(false);
@@ -163,7 +163,6 @@ const mediaTotalText = computed(() => {
   if (mediaTotalCount.value > 0) return `已加载 ${mediaItems.value.length} / ${mediaTotalCount.value} 项`;
   return `共 ${mediaItems.value.length} 项`;
 });
-const searchButtonText = computed(() => searchKeyword.value.trim() || '搜索');
 const activeItemFilters = computed(() => [mediaStatusFilter.value, mediaMarkFilter.value].filter(Boolean).join(','));
 const filterButtonText = computed(() => {
   const selectedFilters = [
@@ -472,14 +471,20 @@ const handleImageStyleChange = async () => {
 
 // 搜索仍通过确认动作刷新；筛选和排序在条件变化后立即刷新列表。
 const applySearchQuery = async () => {
-  searchPopoverVisible.value = false;
   await reloadMediaByQuery();
 };
 
 const resetSearchQuery = async () => {
   searchKeyword.value = '';
-  searchPopoverVisible.value = false;
+  searchExpanded.value = false;
   await reloadMediaByQuery();
+};
+
+// 搜索默认收起为图标，点击后展开并聚焦到输入框，保持右上角工具区简洁。
+const expandToolbarSearch = async () => {
+  searchExpanded.value = true;
+  await nextTick();
+  toolbarSearchInputRef.value?.focus();
 };
 
 const updateMediaTypeFilter = async (value: string) => {
@@ -542,19 +547,12 @@ const resetMediaQuery = async () => {
   mediaMarkFilter.value = '';
   videoTypeFilter.value = '';
   searchKeyword.value = '';
+  searchExpanded.value = false;
   productionYearFilter.value = undefined;
   sortBy.value = 'SortName';
   sortOrder.value = 'Ascending';
   saveSortPreference();
   await reloadMediaByQuery();
-};
-
-const refreshCurrentLibrary = async () => {
-  if (activeLibraryId.value) {
-    const libraryId = activeLibraryId.value;
-    activeLibraryId.value = '';
-    await selectLibrary(libraryId);
-  }
 };
 
 // 这里只负责切换到独立详情组件，详情数据加载逻辑放在 EmbyMediaDetail.vue。
@@ -729,229 +727,230 @@ watch(
               <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
               <span>{{ mediaTotalText }}<template v-if="posterLoading">，海报加载中...</template></span>
             </div>
-            <el-tooltip content="刷新当前媒体库" placement="top">
-              <el-button
-                :icon="Refresh"
-                :disabled="itemLoading || pageLoading || !activeLibraryId"
-                :loading="itemLoading"
-                circle
-                @click="refreshCurrentLibrary"
-              />
-            </el-tooltip>
+            <div class="toolbar-search">
+              <el-tooltip v-if="!searchExpanded && !searchKeyword.trim()" content="搜索媒体" placement="top">
+                <el-button
+                  class="toolbar-search-trigger"
+                  :icon="Search"
+                  :disabled="mediaQueryDisabled"
+                  circle
+                  aria-label="展开搜索"
+                  @click="expandToolbarSearch"
+                />
+              </el-tooltip>
+              <!-- 搜索框从图标展开，放在原刷新按钮位置，保持主工具栏右侧操作集中。 -->
+              <div v-else class="toolbar-search-field">
+                <el-input
+                  ref="toolbarSearchInputRef"
+                  v-model="searchKeyword"
+                  aria-label="搜索媒体标题"
+                  placeholder="搜索标题、文件名"
+                  clearable
+                  :disabled="mediaQueryDisabled"
+                  :prefix-icon="Search"
+                  @clear="resetSearchQuery"
+                  @keyup.enter="applySearchQuery"
+                >
+                  <template #append>
+                    <el-button
+                      class="toolbar-search-button"
+                      :icon="Search"
+                      :disabled="mediaQueryDisabled"
+                      @click="applySearchQuery"
+                    >
+                      搜索
+                    </el-button>
+                  </template>
+                </el-input>
+              </div>
+            </div>
           </div>
 
           <div class="media-query-bar">
-            <!-- 查询入口收敛为下拉按钮，减少横向控件堆叠造成的拥挤。 -->
+            <!-- 筛选类入口继续收敛为下拉按钮，避免低频条件占用主工具栏空间。 -->
             <div class="query-control-row">
-              <el-popover
-                v-model:visible="searchPopoverVisible"
-                trigger="click"
-                placement="bottom-start"
-                width="360"
-                popper-class="emby-query-popper"
-                :disabled="mediaQueryDisabled"
-              >
-                <template #reference>
-                  <el-button class="query-pill query-search-pill" :disabled="mediaQueryDisabled">
-                    <el-icon><Search /></el-icon>
-                    <span class="query-pill-text">{{ searchButtonText }}</span>
-                  </el-button>
-                </template>
-                <div class="query-popover-panel">
-                  <el-input
-                    v-model="searchKeyword"
-                    placeholder="搜索标题"
-                    clearable
-                    :prefix-icon="Search"
-                    @keyup.enter="applySearchQuery"
-                  />
-                  <div class="query-popover-actions">
-                    <el-button @click="resetSearchQuery">清空</el-button>
-                    <el-button type="primary" @click="applySearchQuery">搜索</el-button>
+              <div class="query-filter-group">
+                <el-popover
+                  v-model:visible="filterPopoverVisible"
+                  trigger="click"
+                  placement="bottom-start"
+                  width="420"
+                  popper-class="emby-query-popper"
+                  :disabled="mediaQueryDisabled"
+                >
+                  <template #reference>
+                    <el-button class="query-pill" :disabled="mediaQueryDisabled">
+                      <span class="query-pill-label">筛选</span>
+                      <span class="query-pill-text">{{ filterButtonText }}</span>
+                      <el-icon><ArrowDown /></el-icon>
+                    </el-button>
+                  </template>
+                  <div class="query-popover-panel">
+                    <div class="query-group">
+                      <div class="query-group-title">类型</div>
+                      <div class="query-option-grid">
+                        <button
+                          v-for="option in mediaTypeOptions"
+                          :key="option.value"
+                          :class="['query-option', { active: mediaTypeFilter === option.value }]"
+                          :disabled="mediaQueryDisabled"
+                          type="button"
+                          @click="updateMediaTypeFilter(option.value)"
+                        >
+                          <span>{{ option.label }}</span>
+                          <el-icon v-if="mediaTypeFilter === option.value"><Check /></el-icon>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="query-group">
+                      <div class="query-group-title">播放状态</div>
+                      <div class="query-option-grid">
+                        <button
+                          v-for="option in mediaStatusOptions"
+                          :key="option.value"
+                          :class="['query-option', { active: mediaStatusFilter === option.value }]"
+                          :disabled="mediaQueryDisabled"
+                          type="button"
+                          @click="updateMediaStatusFilter(option.value)"
+                        >
+                          <span>{{ option.label }}</span>
+                          <el-icon v-if="mediaStatusFilter === option.value"><Check /></el-icon>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="query-group">
+                      <div class="query-group-title">收藏偏好</div>
+                      <div class="query-option-grid">
+                        <button
+                          v-for="option in mediaMarkOptions"
+                          :key="option.value"
+                          :class="['query-option', { active: mediaMarkFilter === option.value }]"
+                          :disabled="mediaQueryDisabled"
+                          type="button"
+                          @click="updateMediaMarkFilter(option.value)"
+                        >
+                          <span>{{ option.label }}</span>
+                          <el-icon v-if="mediaMarkFilter === option.value"><Check /></el-icon>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="query-group">
+                      <div class="query-group-title">视频类型</div>
+                      <div class="query-option-grid">
+                        <button
+                          v-for="option in videoTypeOptions"
+                          :key="option.value"
+                          :class="['query-option', { active: videoTypeFilter === option.value }]"
+                          :disabled="mediaQueryDisabled"
+                          type="button"
+                          @click="updateVideoTypeFilter(option.value)"
+                        >
+                          <span>{{ option.label }}</span>
+                          <el-icon v-if="videoTypeFilter === option.value"><Check /></el-icon>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="query-group">
+                      <div class="query-group-title">发行年份</div>
+                      <el-input-number
+                        v-model="productionYearFilter"
+                        class="query-panel-number"
+                        placeholder="年份"
+                        controls-position="right"
+                        :min="1900"
+                        :max="2100"
+                        :disabled="mediaQueryDisabled"
+                        @change="handleProductionYearChange"
+                      />
+                    </div>
                   </div>
-                </div>
-              </el-popover>
+                </el-popover>
 
-              <el-popover
-                v-model:visible="filterPopoverVisible"
-                trigger="click"
-                placement="bottom-start"
-                width="420"
-                popper-class="emby-query-popper"
-                :disabled="mediaQueryDisabled"
-              >
-                <template #reference>
-                  <el-button class="query-pill" :disabled="mediaQueryDisabled">
-                    <span class="query-pill-label">筛选</span>
-                    <span class="query-pill-text">{{ filterButtonText }}</span>
-                    <el-icon><ArrowDown /></el-icon>
-                  </el-button>
-                </template>
-                <div class="query-popover-panel">
-                  <div class="query-group">
-                    <div class="query-group-title">类型</div>
-                    <div class="query-option-grid">
-                      <button
-                        v-for="option in mediaTypeOptions"
-                        :key="option.value"
-                        :class="['query-option', { active: mediaTypeFilter === option.value }]"
-                        :disabled="mediaQueryDisabled"
-                        type="button"
-                        @click="updateMediaTypeFilter(option.value)"
-                      >
-                        <span>{{ option.label }}</span>
-                        <el-icon v-if="mediaTypeFilter === option.value"><Check /></el-icon>
-                      </button>
+                <el-popover
+                  v-model:visible="sortPopoverVisible"
+                  trigger="click"
+                  placement="bottom-start"
+                  width="460"
+                  popper-class="emby-query-popper"
+                  :disabled="mediaQueryDisabled"
+                >
+                  <template #reference>
+                    <el-button class="query-pill" :disabled="mediaQueryDisabled">
+                      <span class="query-pill-label">排序</span>
+                      <el-icon><ArrowDown /></el-icon>
+                    </el-button>
+                  </template>
+                  <div class="query-popover-panel">
+                    <div class="query-group">
+                      <div class="query-group-title">排序字段</div>
+                      <div class="query-option-grid sort-option-grid">
+                        <button
+                          v-for="option in sortByOptions"
+                          :key="option.value"
+                          :class="['query-option', { active: sortBy === option.value }]"
+                          :disabled="mediaQueryDisabled"
+                          type="button"
+                          @click="updateSortBy(option.value)"
+                        >
+                          <span>{{ option.label }}</span>
+                          <el-icon v-if="sortBy === option.value"><Check /></el-icon>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="query-group">
+                      <div class="query-group-title">顺序</div>
+                      <div class="query-option-grid compact-option-grid">
+                        <button
+                          v-for="option in sortOrderOptions"
+                          :key="option.value"
+                          :class="['query-option', { active: sortOrder === option.value }]"
+                          :disabled="mediaQueryDisabled"
+                          type="button"
+                          @click="updateSortOrder(option.value)"
+                        >
+                          <span>{{ option.label }}</span>
+                          <el-icon v-if="sortOrder === option.value"><Check /></el-icon>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  <div class="query-group">
-                    <div class="query-group-title">播放状态</div>
-                    <div class="query-option-grid">
-                      <button
-                        v-for="option in mediaStatusOptions"
-                        :key="option.value"
-                        :class="['query-option', { active: mediaStatusFilter === option.value }]"
-                        :disabled="mediaQueryDisabled"
-                        type="button"
-                        @click="updateMediaStatusFilter(option.value)"
-                      >
-                        <span>{{ option.label }}</span>
-                        <el-icon v-if="mediaStatusFilter === option.value"><Check /></el-icon>
-                      </button>
-                    </div>
-                  </div>
-                  <div class="query-group">
-                    <div class="query-group-title">收藏偏好</div>
-                    <div class="query-option-grid">
-                      <button
-                        v-for="option in mediaMarkOptions"
-                        :key="option.value"
-                        :class="['query-option', { active: mediaMarkFilter === option.value }]"
-                        :disabled="mediaQueryDisabled"
-                        type="button"
-                        @click="updateMediaMarkFilter(option.value)"
-                      >
-                        <span>{{ option.label }}</span>
-                        <el-icon v-if="mediaMarkFilter === option.value"><Check /></el-icon>
-                      </button>
-                    </div>
-                  </div>
-                  <div class="query-group">
-                    <div class="query-group-title">视频类型</div>
-                    <div class="query-option-grid">
-                      <button
-                        v-for="option in videoTypeOptions"
-                        :key="option.value"
-                        :class="['query-option', { active: videoTypeFilter === option.value }]"
-                        :disabled="mediaQueryDisabled"
-                        type="button"
-                        @click="updateVideoTypeFilter(option.value)"
-                      >
-                        <span>{{ option.label }}</span>
-                        <el-icon v-if="videoTypeFilter === option.value"><Check /></el-icon>
-                      </button>
-                    </div>
-                  </div>
-                  <div class="query-group">
-                    <div class="query-group-title">发行年份</div>
-                    <el-input-number
-                      v-model="productionYearFilter"
-                      class="query-panel-number"
-                      placeholder="年份"
-                      controls-position="right"
-                      :min="1900"
-                      :max="2100"
-                      :disabled="mediaQueryDisabled"
-                      @change="handleProductionYearChange"
-                    />
-                  </div>
-                </div>
-              </el-popover>
+                </el-popover>
 
-              <el-popover
-                v-model:visible="sortPopoverVisible"
-                trigger="click"
-                placement="bottom-start"
-                width="460"
-                popper-class="emby-query-popper"
-                :disabled="mediaQueryDisabled"
-              >
-                <template #reference>
-                  <el-button class="query-pill" :disabled="mediaQueryDisabled">
-                    <span class="query-pill-label">排序</span>
-                    <el-icon><ArrowDown /></el-icon>
-                  </el-button>
-                </template>
-                <div class="query-popover-panel">
-                  <div class="query-group">
-                    <div class="query-group-title">排序字段</div>
-                    <div class="query-option-grid sort-option-grid">
-                      <button
-                        v-for="option in sortByOptions"
-                        :key="option.value"
-                        :class="['query-option', { active: sortBy === option.value }]"
-                        :disabled="mediaQueryDisabled"
-                        type="button"
-                        @click="updateSortBy(option.value)"
-                      >
-                        <span>{{ option.label }}</span>
-                        <el-icon v-if="sortBy === option.value"><Check /></el-icon>
-                      </button>
-                    </div>
-                  </div>
-                  <div class="query-group">
-                    <div class="query-group-title">顺序</div>
+                <el-popover
+                  v-model:visible="layoutPopoverVisible"
+                  trigger="click"
+                  placement="bottom-start"
+                  width="260"
+                  popper-class="emby-query-popper"
+                  :disabled="mediaQueryDisabled"
+                >
+                  <template #reference>
+                    <el-button class="query-pill" :disabled="mediaQueryDisabled">
+                      <span class="query-pill-label">布局</span>
+                      <el-icon><ArrowDown /></el-icon>
+                    </el-button>
+                  </template>
+                  <div class="query-popover-panel">
                     <div class="query-option-grid compact-option-grid">
                       <button
-                        v-for="option in sortOrderOptions"
+                        v-for="option in imageStyleOptions"
                         :key="option.value"
-                        :class="['query-option', { active: sortOrder === option.value }]"
+                        :class="['query-option', { active: imageStyle === option.value }]"
                         :disabled="mediaQueryDisabled"
                         type="button"
-                        @click="updateSortOrder(option.value)"
+                        @click="applyImageStyle(option.value)"
                       >
                         <span>{{ option.label }}</span>
-                        <el-icon v-if="sortOrder === option.value"><Check /></el-icon>
+                        <el-icon v-if="imageStyle === option.value"><Check /></el-icon>
                       </button>
                     </div>
                   </div>
-                </div>
-              </el-popover>
+                </el-popover>
 
-              <el-popover
-                v-model:visible="layoutPopoverVisible"
-                trigger="click"
-                placement="bottom-start"
-                width="260"
-                popper-class="emby-query-popper"
-                :disabled="mediaQueryDisabled"
-              >
-                <template #reference>
-                  <el-button class="query-pill" :disabled="mediaQueryDisabled">
-                    <span class="query-pill-label">布局</span>
-                    <el-icon><ArrowDown /></el-icon>
-                  </el-button>
-                </template>
-                <div class="query-popover-panel">
-                  <div class="query-option-grid compact-option-grid">
-                    <button
-                      v-for="option in imageStyleOptions"
-                      :key="option.value"
-                      :class="['query-option', { active: imageStyle === option.value }]"
-                      :disabled="mediaQueryDisabled"
-                      type="button"
-                      @click="applyImageStyle(option.value)"
-                    >
-                      <span>{{ option.label }}</span>
-                      <el-icon v-if="imageStyle === option.value"><Check /></el-icon>
-                    </button>
-                  </div>
-                </div>
-              </el-popover>
-
-              <el-button class="query-reset-button" :disabled="mediaQueryDisabled" @click="resetMediaQuery">
-                重置
-              </el-button>
+                <el-button class="query-reset-button" :disabled="mediaQueryDisabled" @click="resetMediaQuery">
+                  重置
+                </el-button>
+              </div>
             </div>
           </div>
 
@@ -1146,11 +1145,86 @@ watch(
   border-bottom: 1px solid #ebeef5;
 }
 
+.media-toolbar > div:first-child {
+  min-width: 0;
+}
+
 .media-toolbar span {
   display: inline-block;
   margin-top: 5px;
   font-size: 13px;
   color: #909399;
+}
+
+.toolbar-search {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.toolbar-search-trigger {
+  width: 40px;
+  height: 40px;
+  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+
+.toolbar-search-trigger:hover,
+.toolbar-search-trigger:focus {
+  border-color: #409eff;
+  color: #1677d2;
+  background: #f5f9ff;
+}
+
+/* 展开后的搜索框占用原工具按钮位置向左延展，避免挤压左侧标题信息。 */
+.toolbar-search-field {
+  width: clamp(320px, 36vw, 520px);
+  max-width: 100%;
+}
+
+.toolbar-search-field :deep(.el-input__wrapper) {
+  min-height: 40px;
+  border-radius: 999px 0 0 999px;
+  box-shadow: 0 0 0 1px #dcdfe6 inset;
+  transition: box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.toolbar-search-field :deep(.el-input__wrapper:hover) {
+  box-shadow: 0 0 0 1px #409eff inset;
+}
+
+.toolbar-search-field :deep(.el-input__wrapper.is-focus) {
+  box-shadow: 0 0 0 1px #1677ff inset, 0 0 0 3px rgba(64, 158, 255, 0.14);
+}
+
+.toolbar-search-field :deep(.el-input-group__append) {
+  overflow: hidden;
+  border-radius: 0 999px 999px 0;
+  background: #1677ff;
+  box-shadow: 0 0 0 1px #1677ff inset;
+}
+
+.toolbar-search-field :deep(.el-input-group__append .el-button) {
+  min-width: 86px;
+  height: 40px;
+  border: none;
+  color: #ffffff;
+  background: transparent;
+}
+
+.toolbar-search-field :deep(.el-input-group__append .el-button:hover),
+.toolbar-search-field :deep(.el-input-group__append .el-button:focus) {
+  color: #ffffff;
+  background: #0f66d0;
+}
+
+.toolbar-search-field :deep(.el-input.is-disabled .el-input-group__append) {
+  background: #e5e7eb;
+  box-shadow: 0 0 0 1px #dcdfe6 inset;
+}
+
+.toolbar-search-field :deep(.el-input.is-disabled .el-input-group__append .el-button) {
+  color: #909399;
+  cursor: not-allowed;
 }
 
 .media-query-bar {
@@ -1163,8 +1237,15 @@ watch(
 .query-control-row {
   display: flex;
   align-items: center;
+  gap: 10px;
+}
+
+.query-filter-group {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+  min-width: 0;
 }
 
 .query-pill {
@@ -1174,10 +1255,14 @@ watch(
   border-radius: 999px;
   color: #1f2937;
   background: #ffffff;
+  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
 }
 
-.query-search-pill {
-  min-width: 92px;
+.query-pill:hover,
+.query-pill:focus {
+  border-color: #409eff;
+  color: #1677d2;
+  background: #f5f9ff;
 }
 
 .query-pill-label {
@@ -1284,13 +1369,6 @@ watch(
 
 .query-panel-number {
   width: 160px;
-}
-
-.query-popover-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 2px;
 }
 
 .state-box {
@@ -1444,12 +1522,30 @@ watch(
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
 
+  .media-toolbar {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .toolbar-search {
+    width: 100%;
+  }
+
+  .toolbar-search-field {
+    width: 100%;
+  }
+
   .media-query-bar {
     padding: 12px 14px;
   }
 
   .query-control-row {
     align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .query-filter-group {
+    width: 100%;
   }
 
   .query-pill {
@@ -1462,7 +1558,8 @@ watch(
   }
 
   .query-reset-button {
-    width: 100%;
+    flex: 1 1 calc(50% - 5px);
+    min-width: 0;
   }
 
   :global(.emby-query-popper) {
