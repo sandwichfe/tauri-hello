@@ -1,24 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Component } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
-import {
-  Connection,
-  FolderOpened,
-  Monitor,
-  Setting,
-  VideoCamera
-} from '@element-plus/icons-vue';
+import { useNavigationStore } from '../stores/navigation';
 
 const route = useRoute();
-
-const navItems: Array<{ path: string; label: string; icon: Component }> = [
-  { path: '/git-proxy', label: 'Git 代理', icon: Connection },
-  { path: '/resources', label: '资源管理', icon: FolderOpened },
-  { path: '/video-converter', label: '视频转换', icon: VideoCamera },
-  { path: '/emby', label: 'Emby', icon: Monitor },
-  { path: '/settings', label: '设置', icon: Setting }
-];
+const navigationStore = useNavigationStore();
 
 // Keep the title driven by route meta so the shell stays decoupled from feature pages.
 const currentTitle = computed(() => String(route.meta.title || '工具箱'));
@@ -34,7 +20,7 @@ const currentTitle = computed(() => String(route.meta.title || '工具箱'));
       <el-aside class="app-sidebar" width="56px">
         <nav class="app-nav" aria-label="Main modules">
           <el-tooltip
-            v-for="item in navItems"
+            v-for="item in navigationStore.visibleNavItems"
             :key="item.path"
             :content="item.label"
             placement="right"
