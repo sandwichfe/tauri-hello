@@ -83,8 +83,7 @@ const currentTitle = computed(() => String(route.meta.title || '工具箱'));
   height: 48px;
   flex: 0 0 48px;
   padding: 0 18px;
-  border-bottom: 1px solid #d9dee8;
-  background: #ffffff;
+  background: #f4f4f4;
   box-sizing: border-box;
 }
 
@@ -105,8 +104,7 @@ const currentTitle = computed(() => String(route.meta.title || '工具箱'));
   width: 56px;
   flex: 0 0 56px;
   overflow: hidden;
-  border-right: 1px solid #d9dee8;
-  background: #ffffff;
+  background: #f4f4f4;
   box-sizing: border-box;
 }
 
@@ -153,7 +151,12 @@ const currentTitle = computed(() => String(route.meta.title || '工具箱'));
   min-height: 0;
   padding: 0;
   overflow: hidden;
-  background: #f8fafc;
+  /* 由主内容区统一绘制边框，左上角的圆弧才能连贯显示。 */
+  border-top: 1px solid #dedede;
+  border-left: 1px solid #dedede;
+  border-top-left-radius: 6px;
+  background: #fff;
+  box-sizing: border-box;
 }
 
 </style>
