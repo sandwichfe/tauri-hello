@@ -482,7 +482,8 @@ const installProgressPreview = (player: Artplayer, retryCount = 0) => {
       previewImage.src = frameUrlMap.get(frameIndex) || '';
     }
 
-    const previewWidth = previewElement.offsetWidth || 196;
+    // 兜底宽度和桌面端 CSS 宽度保持一致，避免首次定位时贴边计算偏小。
+    const previewWidth = previewElement.offsetWidth || 300;
     const maxLeft = Math.max(8, playerRect.width - previewWidth - 8);
     const left = Math.min(Math.max(event.clientX - playerRect.left - previewWidth / 2, 8), maxLeft);
     previewTime.textContent = formatPreviewTime(targetSeconds);
@@ -1581,9 +1582,10 @@ onUnmounted(() => {
 /* 播放器预览层由脚本动态插入 Artplayer 根节点，因此使用全局选择器覆盖 scoped 样式。 */
 :global(.art-video-player .emby-progress-preview) {
   position: absolute;
-  bottom: 76px;
+  /* 预览图上移，给底部进度时间提示留出可读空间。 */
+  bottom: 96px;
   z-index: 95;
-  width: 196px;
+  width: 300px;
   overflow: hidden;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1609,12 +1611,22 @@ onUnmounted(() => {
 }
 
 :global(.art-video-player .emby-progress-preview span) {
-  display: block;
-  padding: 5px 8px 6px;
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 12px;
-  line-height: 1;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 8px 10px;
+  color: #fff;
+  font-size: 16px;
+  line-height: 1.2;
+  font-weight: 500;
   text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  background: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.58) 100%);
 }
 
 @media (max-width: 720px) {
@@ -1646,8 +1658,9 @@ onUnmounted(() => {
   }
 
   :global(.art-video-player .emby-progress-preview) {
-    bottom: 64px;
-    width: 168px;
+    /* 小屏幕同步上移并略放大，避免遮挡底部时间文字。 */
+    bottom: 82px;
+    width: 260px;
   }
 }
 </style>
