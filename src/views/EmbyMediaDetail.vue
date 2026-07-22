@@ -136,6 +136,17 @@ interface DetailImageRef {
   label: string;
 }
 
+interface BifPreviewFrame {
+  timestampMs: number;
+  offset: number;
+  nextOffset: number;
+}
+
+interface BifPreviewData {
+  buffer: ArrayBuffer;
+  frames: BifPreviewFrame[];
+}
+
 const activePosterUrl = ref('');
 const detailItem = ref<EmbyItemDetail | null>(null);
 const similarItems = ref<EmbyItem[]>([]);
@@ -155,6 +166,8 @@ let preventSimilarClick = false;
 let artPlayer: Artplayer | null = null;
 let hlsPlayer: Hls | null = null;
 let playbackErrorShown = false;
+let progressPreviewAbortController: AbortController | null = null;
+let progressPreviewCleanup: (() => void) | null = null;
 
 const horizontalDragState = {
   target: null as HTMLElement | null,
@@ -206,7 +219,112 @@ const itemInfoRows = computed(() => {
 // 去掉末尾斜杠和可选的 /emby，和后端命令保持一致，避免重复拼接路径。
 const normalizedServerUrl = () => props.serverUrl.trim().replace(/\/+$/, '').replace(/\/emby$/i, '');
 
+const buildBifPreviewUrl = () => {
+  const item = detailItem.value;
+  if (!item?.Id) return '';
+
+  // Emby 开启视频预览图生成后会暴露 Roku BIF 文件，Width 控制预览图宽度以减少传输和解码压力。
+  const url = new URL(`${normalizedServerUrl()}/emby/Videos/${encodeURIComponent(item.Id)}/index.bif`);
+  url.searchParams.set('api_key', props.accessToken);
+  url.searchParams.set('Width', '320');
+  return url.toString();
+};
+
+const parseBifPreview = (buffer: ArrayBuffer): BifPreviewData => {
+  const headerLength = 64;
+  const indexEntryLength = 8;
+  if (buffer.byteLength < headerLength + indexEntryLength * 2) {
+    throw new Error('BIF 预览文件过小');
+  }
+
+  const bytes = new Uint8Array(buffer);
+  if (bytes[1] !== 0x42 || bytes[2] !== 0x49 || bytes[3] !== 0x46) {
+    throw new Error('BIF 预览文件头不正确');
+  }
+
+  const view = new DataView(buffer);
+  const declaredFrameCount = view.getUint32(12, true);
+  const timestampMultiplier = view.getUint32(16, true) || 1000;
+  const maxFrameCount = Math.max(0, Math.floor((buffer.byteLength - headerLength) / indexEntryLength) - 1);
+  const frameCount = Math.min(declaredFrameCount, maxFrameCount);
+  const frames: BifPreviewFrame[] = [];
+
+  for (let index = 0; index < frameCount; index += 1) {
+    const entryOffset = headerLength + index * indexEntryLength;
+    const nextEntryOffset = entryOffset + indexEntryLength;
+    const timestamp = view.getUint32(entryOffset, true);
+    const offset = view.getUint32(entryOffset + 4, true);
+    const nextOffset = view.getUint32(nextEntryOffset + 4, true);
+
+    if (timestamp === 0xffffffff || offset >= nextOffset || nextOffset > buffer.byteLength) {
+      continue;
+    }
+    frames.push({
+      timestampMs: timestamp * timestampMultiplier,
+      offset,
+      nextOffset,
+    });
+  }
+
+  if (frames.length === 0) {
+    throw new Error('BIF 预览文件没有可用帧');
+  }
+
+  return { buffer, frames };
+};
+
+const loadBifPreview = async (signal: AbortSignal) => {
+  const previewUrl = buildBifPreviewUrl();
+  if (!previewUrl) return null;
+
+  const response = await fetch(previewUrl, {
+    signal,
+    headers: {
+      // 部分 Emby 部署更依赖请求头 token，query token 之外额外携带一次以提高兼容性。
+      'X-Emby-Token': props.accessToken,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`BIF 预览加载失败：${response.status}`);
+  }
+  return parseBifPreview(await response.arrayBuffer());
+};
+
+const findBifFrameIndex = (frames: BifPreviewFrame[], targetMs: number) => {
+  let low = 0;
+  let high = frames.length - 1;
+  let result = 0;
+
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    if (frames[middle].timestampMs <= targetMs) {
+      result = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+
+  return result;
+};
+
+const createBifFrameUrl = (previewData: BifPreviewData, frameIndex: number) => {
+  const frame = previewData.frames[frameIndex];
+  if (!frame) return '';
+
+  const imageBuffer = previewData.buffer.slice(frame.offset, frame.nextOffset);
+  return URL.createObjectURL(new Blob([imageBuffer], { type: 'image/jpeg' }));
+};
+
+const clearProgressPreview = () => {
+  progressPreviewAbortController?.abort();
+  progressPreviewAbortController = null;
+  progressPreviewCleanup?.();
+  progressPreviewCleanup = null;
+};
+
 const destroyPlayer = () => {
+  clearProgressPreview();
   hlsPlayer?.destroy();
   hlsPlayer = null;
   artPlayer?.destroy();
@@ -285,6 +403,104 @@ const initializePlayer = () => {
     },
   });
   artPlayer.on('video:error', showPlaybackError);
+  installProgressPreview(artPlayer);
+};
+
+const installProgressPreview = (player: Artplayer, retryCount = 0) => {
+  const playerElement = playerContainerRef.value?.querySelector<HTMLElement>('.art-video-player');
+  const progressElement = playerElement?.querySelector<HTMLElement>('.art-progress');
+  if (!playerElement || !progressElement) {
+    // Artplayer 控件 DOM 如果稍晚生成，短暂重试一次挂载，避免初始化时机导致预览功能失效。
+    if (retryCount < 6 && artPlayer === player) {
+      window.setTimeout(() => installProgressPreview(player, retryCount + 1), 50);
+    }
+    return;
+  }
+
+  const abortController = new AbortController();
+  const frameUrlMap = new Map<number, string>();
+  let disposed = false;
+  let previewData: BifPreviewData | null = null;
+  let activeFrameIndex = -1;
+
+  const previewElement = document.createElement('div');
+  previewElement.className = 'emby-progress-preview';
+  previewElement.setAttribute('aria-hidden', 'true');
+
+  const previewImage = document.createElement('img');
+  previewImage.alt = '';
+  previewElement.appendChild(previewImage);
+
+  const previewTime = document.createElement('span');
+  previewElement.appendChild(previewTime);
+  playerElement.appendChild(previewElement);
+
+  progressPreviewAbortController = abortController;
+
+  // BIF 下载失败时静默降级，只是不显示预览，不影响播放器本身。
+  void loadBifPreview(abortController.signal)
+    .then((data) => {
+      if (!disposed) {
+        previewData = data;
+      }
+    })
+    .catch(() => {
+      if (!disposed) {
+        previewData = null;
+      }
+    });
+
+  const hidePreview = () => {
+    previewElement.classList.remove('visible');
+  };
+
+  const getPreviewDurationSeconds = () => {
+    if (Number.isFinite(player.duration) && player.duration > 0) return player.duration;
+    const ticks = detailItem.value?.RunTimeTicks || activeMediaSource.value?.RunTimeTicks || 0;
+    return ticks > 0 ? ticks / 10000000 : 0;
+  };
+
+  const movePreview = (event: MouseEvent) => {
+    if (!previewData) return;
+
+    const duration = getPreviewDurationSeconds();
+    if (!duration) return;
+
+    const progressRect = progressElement.getBoundingClientRect();
+    if (!progressRect.width) return;
+
+    const playerRect = playerElement.getBoundingClientRect();
+    const percentage = Math.min(Math.max((event.clientX - progressRect.left) / progressRect.width, 0), 1);
+    const targetSeconds = duration * percentage;
+    const frameIndex = findBifFrameIndex(previewData.frames, targetSeconds * 1000);
+
+    if (frameIndex !== activeFrameIndex) {
+      activeFrameIndex = frameIndex;
+      if (!frameUrlMap.has(frameIndex)) {
+        frameUrlMap.set(frameIndex, createBifFrameUrl(previewData, frameIndex));
+      }
+      previewImage.src = frameUrlMap.get(frameIndex) || '';
+    }
+
+    const previewWidth = previewElement.offsetWidth || 196;
+    const maxLeft = Math.max(8, playerRect.width - previewWidth - 8);
+    const left = Math.min(Math.max(event.clientX - playerRect.left - previewWidth / 2, 8), maxLeft);
+    previewTime.textContent = formatPreviewTime(targetSeconds);
+    previewElement.style.left = `${left}px`;
+    previewElement.classList.add('visible');
+  };
+
+  progressElement.addEventListener('mousemove', movePreview);
+  progressElement.addEventListener('mouseleave', hidePreview);
+
+  progressPreviewCleanup = () => {
+    disposed = true;
+    progressElement.removeEventListener('mousemove', movePreview);
+    progressElement.removeEventListener('mouseleave', hidePreview);
+    frameUrlMap.forEach((url) => URL.revokeObjectURL(url));
+    frameUrlMap.clear();
+    previewElement.remove();
+  };
 };
 
 const openPlayer = () => {
@@ -331,6 +547,16 @@ const formatRuntime = (ticks?: number) => {
   if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`;
   if (hours > 0) return `${hours}h`;
   return `${minutes}m`;
+};
+
+const formatPreviewTime = (seconds: number) => {
+  // 进度条预览使用播放器常见的 HH:mm:ss / mm:ss 格式，和 Artplayer 默认时间提示保持接近。
+  const safeSeconds = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+  const remainSeconds = safeSeconds % 60;
+  const segments = hours > 0 ? [hours, minutes, remainSeconds] : [minutes, remainSeconds];
+  return segments.map((segment) => String(segment).padStart(2, '0')).join(':');
 };
 
 const formatEndTime = (ticks?: number) => {
@@ -1352,6 +1578,45 @@ onUnmounted(() => {
   background: #000;
 }
 
+/* 播放器预览层由脚本动态插入 Artplayer 根节点，因此使用全局选择器覆盖 scoped 样式。 */
+:global(.art-video-player .emby-progress-preview) {
+  position: absolute;
+  bottom: 76px;
+  z-index: 95;
+  width: 196px;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.88);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.46);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+:global(.art-video-player .emby-progress-preview.visible) {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+:global(.art-video-player .emby-progress-preview img) {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: block;
+  object-fit: cover;
+  background: #111;
+}
+
+:global(.art-video-player .emby-progress-preview span) {
+  display: block;
+  padding: 5px 8px 6px;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+}
+
 @media (max-width: 720px) {
   .detail-hero,
   .detail-hero-shade {
@@ -1378,6 +1643,11 @@ onUnmounted(() => {
 
   .stream-card dl {
     grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  :global(.art-video-player .emby-progress-preview) {
+    bottom: 64px;
+    width: 168px;
   }
 }
 </style>
