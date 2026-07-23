@@ -811,8 +811,8 @@ onUnmounted(() => {
   flex-direction: column;
   overflow-x: hidden;
   overflow-y: auto; /* 父级主区域隐藏溢出时，让详情页整体包含顶部区域一起纵向滚动。 */
-  color: #f5f7fa;
-  background: #101114;
+  color: #1f2937;
+  background: #fff;
 }
 
 .detail-hero {
@@ -820,7 +820,7 @@ onUnmounted(() => {
   min-height: 360px;
   background-position: center;
   background-size: cover;
-  background-color: #17181c;
+  background-color: #eef2f7;
 }
 
 .detail-hero-shade {
@@ -832,9 +832,10 @@ onUnmounted(() => {
   gap: 26px;
   padding: 56px 34px 28px;
   box-sizing: border-box;
+  /* 浅色遮罩保留背景图层次，同时保证标题和简介在复杂图片上清晰可读。 */
   background:
-    linear-gradient(90deg, rgba(16, 17, 20, 0.94) 0%, rgba(16, 17, 20, 0.78) 48%, rgba(16, 17, 20, 0.58) 100%),
-    linear-gradient(180deg, rgba(16, 17, 20, 0.12) 0%, #101114 100%);
+    linear-gradient(90deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 255, 255, 0.9) 48%, rgba(255, 255, 255, 0.72) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, #fff 100%);
 }
 
 .detail-back {
@@ -842,13 +843,14 @@ onUnmounted(() => {
   top: 18px;
   left: 22px;
   z-index: 1;
+  box-shadow: 0 6px 18px rgba(31, 41, 55, 0.12);
 }
 
 .detail-loading {
   grid-column: 1 / -1;
   align-self: center;
   padding: 26px;
-  color: rgba(255, 255, 255, 0.78);
+  color: #606266;
   text-align: center;
 }
 
@@ -861,8 +863,8 @@ onUnmounted(() => {
   aspect-ratio: 2 / 3;
   border-radius: 8px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
+  background: #f5f7fa;
+  box-shadow: 0 14px 34px rgba(31, 41, 55, 0.14);
 }
 
 .detail-poster img,
@@ -898,7 +900,7 @@ onUnmounted(() => {
   line-height: 1.18;
   font-weight: 700;
   letter-spacing: 0;
-  color: #fff;
+  color: #111827;
 }
 
 .detail-facts {
@@ -906,7 +908,7 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 10px 14px;
   margin-top: 15px;
-  color: rgba(255, 255, 255, 0.82);
+  color: #606266;
   font-size: 14px;
 }
 
@@ -918,7 +920,7 @@ onUnmounted(() => {
 }
 
 .detail-facts .el-icon {
-  color: #f56c6c;
+  color: #e6a23c;
 }
 
 .detail-actions {
@@ -928,8 +930,8 @@ onUnmounted(() => {
 .play-button {
   min-width: 112px;
   min-height: 44px;
-  border-color: #e50914;
-  background: #e50914;
+  border-color: #409eff;
+  background: #409eff;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.2s ease, border-color 0.2s ease;
@@ -937,12 +939,12 @@ onUnmounted(() => {
 
 .play-button:not(.is-disabled):hover,
 .play-button:not(.is-disabled):focus-visible {
-  border-color: #f23b44;
-  background: #f23b44;
+  border-color: #66b1ff;
+  background: #66b1ff;
 }
 
 .play-button:not(.is-disabled):focus-visible {
-  box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.32);
+  box-shadow: 0 0 0 3px rgba(64, 158, 255, 0.24);
 }
 
 .play-button.is-disabled {
@@ -952,7 +954,7 @@ onUnmounted(() => {
 .detail-overview {
   max-width: 860px;
   margin: 16px 0 0;
-  color: rgba(255, 255, 255, 0.76);
+  color: #303133;
   line-height: 1.65;
   font-size: 14px;
 }
@@ -976,14 +978,14 @@ onUnmounted(() => {
 
 .section-title h3 {
   margin: 0;
-  color: #fff;
+  color: #111827;
   font-size: 18px;
   line-height: 1.3;
 }
 
 .section-title span {
   margin-left: 4px;
-  color: rgba(255, 255, 255, 0.54);
+  color: #909399;
   font-size: 12px;
 }
 
@@ -1024,10 +1026,10 @@ onUnmounted(() => {
   z-index: 2;
   width: 44px;
   height: 44px;
-  border: none;
+  border: 1px solid #dcdfe6;
   color: #1f2937;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 8px 22px rgba(31, 41, 55, 0.16);
   opacity: 0;
   pointer-events: none;
   transform: translateY(-50%);
@@ -1036,8 +1038,8 @@ onUnmounted(() => {
 
 .horizontal-nav:hover,
 .horizontal-nav:focus-visible {
-  color: #111827;
-  background: #fff;
+  color: #1677ff;
+  background: #ecf5ff;
 }
 
 .horizontal-list-wrap:hover .horizontal-nav,
@@ -1060,8 +1062,8 @@ onUnmounted(() => {
 .info-block,
 .stream-card {
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #fff;
+  border: 1px solid #ebeef5;
 }
 
 .artwork-card {
@@ -1078,7 +1080,7 @@ onUnmounted(() => {
 .artwork-card span {
   display: block;
   padding: 9px 10px;
-  color: rgba(255, 255, 255, 0.75);
+  color: #606266;
   font-size: 13px;
 }
 
@@ -1109,8 +1111,8 @@ onUnmounted(() => {
   justify-content: center;
   overflow: hidden;
   border-radius: 6px;
-  color: rgba(255, 255, 255, 0.62);
-  background: rgba(255, 255, 255, 0.08);
+  color: #a8abb2;
+  background: #f5f7fa;
 }
 
 .cast-avatar .el-icon {
@@ -1121,7 +1123,7 @@ onUnmounted(() => {
 .similar-card strong {
   display: block;
   margin-top: 9px;
-  color: #fff;
+  color: #303133;
   font-size: 13px;
   line-height: 1.35;
   white-space: nowrap;
@@ -1133,7 +1135,7 @@ onUnmounted(() => {
 .similar-card span {
   display: block;
   margin-top: 3px;
-  color: rgba(255, 255, 255, 0.58);
+  color: #909399;
   font-size: 12px;
 }
 
@@ -1160,7 +1162,8 @@ onUnmounted(() => {
   height: 222px;
   overflow: hidden;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
+  background: #eef2f7;
+  box-shadow: 0 2px 8px rgba(31, 41, 55, 0.12);
   flex-shrink: 0;
 }
 
@@ -1190,13 +1193,13 @@ onUnmounted(() => {
   align-items: center;
   gap: 7px;
   margin: 0 0 10px;
-  color: #fff;
+  color: #303133;
   font-size: 15px;
 }
 
 .info-block p {
   margin: 6px 0 0;
-  color: rgba(255, 255, 255, 0.7);
+  color: #606266;
   font-size: 13px;
   line-height: 1.55;
   word-break: break-all;
@@ -1217,11 +1220,11 @@ onUnmounted(() => {
 }
 
 .stream-card dt {
-  color: rgba(255, 255, 255, 0.56);
+  color: #909399;
 }
 
 .stream-card dd {
-  color: rgba(255, 255, 255, 0.82);
+  color: #303133;
   word-break: break-word;
 }
 
