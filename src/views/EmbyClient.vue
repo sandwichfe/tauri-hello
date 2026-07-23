@@ -10,7 +10,6 @@ import {
   Picture,
   Search,
   VideoCamera,
-  VideoPlay,
 } from '@element-plus/icons-vue';
 import EmbyLogin from './EmbyLogin.vue';
 import EmbyMediaDetail from './EmbyMediaDetail.vue';
@@ -1048,7 +1047,7 @@ watch(
                       :title="`播放 ${item.Name}`"
                       @click.stop="playMedia(item)"
                     >
-                      <el-icon><VideoPlay /></el-icon>
+                      <span class="play-icon" aria-hidden="true"></span>
                     </button>
                     <div class="poster-secondary-actions">
                       <button
@@ -1564,8 +1563,8 @@ watch(
 }
 
 .poster-action-button {
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.72);
   border-radius: 50%;
@@ -1596,22 +1595,34 @@ watch(
 }
 
 .play-action {
-  width: 52px;
-  height: 52px;
-  font-size: 27px;
+  width: 46px;
+  height: 46px;
+}
+
+.play-icon {
+  width: 0;
+  height: 0;
+  margin-left: 3px;
+  border-top: 9px solid transparent;
+  border-bottom: 9px solid transparent;
+  border-left: 14px solid currentColor;
 }
 
 .poster-secondary-actions {
   position: absolute;
-  right: 9px;
-  bottom: 9px;
+  right: 8px;
+  bottom: 8px;
   display: flex;
-  gap: 7px;
+  gap: 6px;
+}
+
+.poster-action-button .el-icon {
+  font-size: 18px;
 }
 
 .favorite-action svg {
-  width: 23px;
-  height: 23px;
+  width: 19px;
+  height: 19px;
   fill: transparent;
   stroke: currentColor;
   stroke-width: 2;
