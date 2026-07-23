@@ -156,6 +156,8 @@ pub async fn emby_get_library_items(
             "ProductionYear,PrimaryImageAspectRatio,PremiereDate,DateCreated,CommunityRating,RunTimeTicks,Width,Height"
                 .to_string(),
         ),
+        // 收藏按钮依赖每个条目的当前用户数据，显式开启以保证列表返回 IsFavorite。
+        ("EnableUserData", "true".to_string()),
         ("EnableImageTypes", "Primary,Backdrop".to_string()),
         ("SortBy", safe_sort_by.to_string()),
         ("SortOrder", safe_sort_order.to_string()),
@@ -190,6 +192,40 @@ pub async fn emby_get_library_items(
 
     if !response.status().is_success() {
         return Err(format!("获取媒体列表失败：HTTP {}", response.status()));
+    }
+
+    response.json::<Value>().await.map_err(request_error)
+}
+
+#[tauri::command]
+pub async fn emby_set_item_favorite(
+    server_url: String,
+    user_id: String,
+    item_id: String,
+    access_token: String,
+    is_favorite: bool,
+) -> Result<Value, String> {
+    let server_url = normalize_server_url(&server_url);
+    let client = Client::new();
+    let url = format!(
+        "{}/emby/Users/{}/FavoriteItems/{}",
+        server_url, user_id, item_id
+    );
+
+    // Swagger 约定 POST 标记收藏、DELETE 取消收藏，两者都返回最新 UserItemDataDto。
+    let request = if is_favorite {
+        client.post(url)
+    } else {
+        client.delete(url)
+    };
+    let response = request
+        .header("X-Emby-Token", access_token)
+        .send()
+        .await
+        .map_err(request_error)?;
+
+    if !response.status().is_success() {
+        return Err(format!("更新收藏状态失败：HTTP {}", response.status()));
     }
 
     response.json::<Value>().await.map_err(request_error)

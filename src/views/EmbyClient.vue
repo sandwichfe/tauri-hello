@@ -6,13 +6,16 @@ import {
   ArrowDown,
   Check,
   Folder,
+  MoreFilled,
   Picture,
   Search,
   VideoCamera,
+  VideoPlay,
 } from '@element-plus/icons-vue';
 import EmbyLogin from './EmbyLogin.vue';
 import EmbyMediaDetail from './EmbyMediaDetail.vue';
 import EmbyPersonDetail from './EmbyPersonDetail.vue';
+import EmbyPlayer from '../components/EmbyPlayer.vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   clearSavedEmbySession,
@@ -44,6 +47,11 @@ interface EmbyItem {
   };
   BackdropImageTags?: string[];
   ScreenshotImageTags?: string[];
+  UserData?: EmbyUserData;
+}
+
+interface EmbyUserData {
+  IsFavorite?: boolean;
 }
 
 interface EmbyListResponse {
@@ -70,6 +78,8 @@ const posterMap = ref<Record<string, string>>({});
 const routePosterMap = ref<Record<string, string>>({});
 const routePersonMap = ref<Record<string, { name: string; posterUrl: string }>>({});
 const mediaScrollRef = ref<HTMLElement | null>(null);
+const embyPlayerRef = ref<{ play: (itemId: string) => Promise<void> } | null>(null);
+const favoriteUpdatingIds = ref(new Set<string>());
 const route = useRoute();
 const router = useRouter();
 
@@ -580,6 +590,40 @@ const openMediaDetail = (item: EmbyItem) => {
   void router.push({ name: 'emby-media', params: { itemId: item.Id } });
 };
 
+// 列表播放直接复用全局 Emby 播放器，播放器内部负责获取媒体源和处理不可播放提示。
+const playMedia = (item: EmbyItem) => {
+  if (!item.Id) return;
+  void embyPlayerRef.value?.play(item.Id);
+};
+
+const isFavoriteUpdating = (itemId: string) => favoriteUpdatingIds.value.has(itemId);
+
+const toggleFavorite = async (item: EmbyItem) => {
+  if (!item.Id || isFavoriteUpdating(item.Id)) return;
+
+  const nextFavorite = !item.UserData?.IsFavorite;
+  favoriteUpdatingIds.value = new Set(favoriteUpdatingIds.value).add(item.Id);
+  try {
+    const userData = await invoke<EmbyUserData>('emby_set_item_favorite', {
+      serverUrl: normalizedServerUrl(),
+      userId: userId.value,
+      itemId: item.Id,
+      accessToken: accessToken.value,
+      isFavorite: nextFavorite,
+    });
+    item.UserData = {
+      ...item.UserData,
+      IsFavorite: userData.IsFavorite ?? nextFavorite,
+    };
+  } catch (error) {
+    ElMessage.error(`收藏状态更新失败：${getErrorText(error)}`);
+  } finally {
+    const updatingIds = new Set(favoriteUpdatingIds.value);
+    updatingIds.delete(item.Id);
+    favoriteUpdatingIds.value = updatingIds;
+  }
+};
+
 const closeMediaDetail = () => {
   backToPreviousRoute();
 };
@@ -976,12 +1020,10 @@ watch(
           <el-empty v-else-if="mediaItems.length === 0" description="暂无媒体" />
           <div v-else ref="mediaScrollRef" class="poster-scroll" @scroll="handleMediaScroll">
             <div :class="['poster-grid', { 'backdrop-grid': imageStyle === 'backdrop' }]">
-              <button
+              <article
                 v-for="item in mediaItems"
                 :key="item.Id"
                 class="media-card"
-                type="button"
-                @click="openMediaDetail(item)"
               >
                 <div :class="['poster-box', { 'backdrop-box': imageStyle === 'backdrop' }]">
                   <img v-if="posterMap[item.Id]" :src="posterMap[item.Id]" :alt="item.Name" loading="lazy" />
@@ -992,10 +1034,54 @@ watch(
                     </el-icon>
                   </div>
                   <span v-if="getMediaQualityLabel(item)" class="quality-badge">{{ getMediaQualityLabel(item) }}</span>
+                  <button
+                    class="poster-detail-trigger"
+                    type="button"
+                    :aria-label="`查看 ${item.Name} 详情`"
+                    @click="openMediaDetail(item)"
+                  />
+                  <div class="poster-action-layer">
+                    <button
+                      class="poster-action-button play-action"
+                      type="button"
+                      :aria-label="`播放 ${item.Name}`"
+                      :title="`播放 ${item.Name}`"
+                      @click.stop="playMedia(item)"
+                    >
+                      <el-icon><VideoPlay /></el-icon>
+                    </button>
+                    <div class="poster-secondary-actions">
+                      <button
+                        :class="['poster-action-button', 'favorite-action', { active: item.UserData?.IsFavorite }]"
+                        type="button"
+                        :disabled="isFavoriteUpdating(item.Id)"
+                        :aria-label="item.UserData?.IsFavorite ? `取消收藏 ${item.Name}` : `收藏 ${item.Name}`"
+                        :aria-pressed="Boolean(item.UserData?.IsFavorite)"
+                        :title="item.UserData?.IsFavorite ? '取消收藏' : '收藏'"
+                        @click.stop="toggleFavorite(item)"
+                      >
+                        <!-- Element Plus 暂无心形图标，这里保留统一的 24px 描边图标规格。 -->
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z" />
+                        </svg>
+                      </button>
+                      <button
+                        class="poster-action-button"
+                        type="button"
+                        :aria-label="`${item.Name} 的更多操作`"
+                        title="更多操作"
+                        @click.stop
+                      >
+                        <el-icon><MoreFilled /></el-icon>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <div class="media-name" :title="item.Name">{{ item.Name }}</div>
-                <div class="media-year">{{ item.ProductionYear || '-' }}</div>
-              </button>
+                <button class="media-info" type="button" @click="openMediaDetail(item)">
+                  <span class="media-name" :title="item.Name">{{ item.Name }}</span>
+                  <span class="media-year">{{ item.ProductionYear || '-' }}</span>
+                </button>
+              </article>
             </div>
             <div v-if="pageLoading" class="page-status">正在加载更多...</div>
             <div v-else-if="errorMessage" class="page-status error-page-status">{{ errorMessage }}</div>
@@ -1030,6 +1116,7 @@ watch(
     </div>
 
     <div v-else class="state-box">正在检查 Emby 登录状态...</div>
+    <EmbyPlayer ref="embyPlayerRef" />
   </div>
 </template>
 
@@ -1425,22 +1512,14 @@ watch(
 }
 
 .backdrop-grid {
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  /* 给居中播放按钮和右下角操作组保留稳定间距，避免 16:9 卡片内控件重叠。 */
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
 
 .media-card {
   min-width: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
   text-align: left;
   font: inherit;
-}
-
-.media-card:focus-visible {
-  outline: 2px solid #409eff;
-  outline-offset: 3px;
 }
 
 .poster-box {
@@ -1451,6 +1530,101 @@ watch(
   overflow: hidden;
   background: #eef2f7;
   box-shadow: 0 2px 8px rgba(31, 41, 55, 0.12);
+}
+
+.poster-detail-trigger {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.poster-action-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  box-sizing: border-box;
+  background: rgba(17, 24, 39, 0.48);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.poster-box:hover .poster-action-layer,
+.poster-box:focus-within .poster-action-layer {
+  opacity: 1;
+}
+
+.poster-action-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.9);
+  color: #303133;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+}
+
+.poster-action-button:hover,
+.poster-action-button:focus-visible {
+  background: #ffffff;
+  color: #e50914;
+}
+
+.poster-action-button:focus-visible {
+  outline: 3px solid rgba(64, 158, 255, 0.72);
+  outline-offset: 2px;
+}
+
+.poster-action-button:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
+.play-action {
+  width: 52px;
+  height: 52px;
+  font-size: 27px;
+}
+
+.poster-secondary-actions {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  display: flex;
+  gap: 7px;
+}
+
+.favorite-action svg {
+  width: 23px;
+  height: 23px;
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.favorite-action.active {
+  color: #e50914;
+}
+
+.favorite-action.active svg {
+  fill: currentColor;
 }
 
 .backdrop-box {
@@ -1493,9 +1667,32 @@ watch(
   line-height: 20px;
   text-align: center;
   pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.poster-box:hover .quality-badge,
+.poster-box:focus-within .quality-badge {
+  opacity: 0;
+}
+
+.media-info {
+  width: 100%;
+  padding: 0;
+  border: none;
+  display: block;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.media-info:focus-visible {
+  outline: 2px solid #409eff;
+  outline-offset: 3px;
 }
 
 .media-name {
+  display: block;
   margin-top: 9px;
   font-size: 14px;
   color: #1f2937;
@@ -1506,10 +1703,19 @@ watch(
 }
 
 .media-year {
+  display: block;
   margin-top: 4px;
   font-size: 12px;
   color: #909399;
   text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poster-action-layer,
+  .poster-action-button,
+  .quality-badge {
+    transition: none;
+  }
 }
 
 .page-status {
@@ -1542,7 +1748,7 @@ watch(
   }
 
   .backdrop-grid {
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   }
 
   .media-toolbar {
