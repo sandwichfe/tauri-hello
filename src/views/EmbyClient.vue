@@ -148,10 +148,8 @@ const sortByOptions = [
   { label: '分辨率', value: 'Height' },
   { label: '加入日期', value: 'DateCreated' },
   { label: '发行日期', value: 'PremiereDate' },
-  { label: '媒体容器', value: 'Container' },
   { label: '播放日期', value: 'DatePlayed' },
   { label: '播放时长', value: 'Runtime' },
-  { label: '播放次数', value: 'PlayCount' },
   { label: '文件名', value: 'SortName' },
 ];
 
@@ -811,16 +809,17 @@ watch(
             <!-- 顶部右侧只保留搜索和当前用户两个主要入口。 -->
             <div class="toolbar-actions">
               <div ref="toolbarSearchRef" class="toolbar-search">
-                <el-tooltip v-if="!searchExpanded" content="搜索媒体" placement="top">
-                  <el-button
-                    :class="['toolbar-search-trigger', { active: searchKeyword.trim() }]"
-                    :icon="Search"
-                    :disabled="mediaQueryDisabled"
-                    circle
-                    aria-label="展开搜索"
-                    @click="expandToolbarSearch"
-                  />
-                </el-tooltip>
+                <!-- 直接使用按钮作为搜索触发节点，避免提示层影响图标盒尺寸。 -->
+                <el-button
+                  v-if="!searchExpanded"
+                  :class="['toolbar-search-trigger', { active: searchKeyword.trim() }]"
+                  :icon="Search"
+                  :disabled="mediaQueryDisabled"
+                  circle
+                  title="搜索媒体"
+                  aria-label="展开搜索"
+                  @click="expandToolbarSearch"
+                />
                 <!-- 搜索框从图标向左展开，保持右上操作入口集中。 -->
                 <div v-else class="toolbar-search-field">
                   <el-input
@@ -849,15 +848,20 @@ watch(
               </div>
 
               <!-- 用户入口集中展示登录信息，并保留退出登录操作。 -->
-              <el-dropdown trigger="click" placement="bottom-end">
-                <el-tooltip :content="`当前用户：${currentUserName}`" placement="top">
-                  <el-button
-                    class="toolbar-user-trigger"
-                    :icon="User"
-                    circle
-                    :aria-label="`当前用户：${currentUserName}`"
-                  />
-                </el-tooltip>
+              <el-dropdown
+                trigger="click"
+                placement="bottom-end"
+                :teleported="false"
+                :popper-options="{ strategy: 'fixed' }"
+              >
+                <!-- 用户按钮作为下拉菜单的直接锚点，确保点击和定位都落在同一节点。 -->
+                <el-button
+                  class="toolbar-user-trigger"
+                  :icon="User"
+                  circle
+                  :title="`当前用户：${currentUserName}`"
+                  :aria-label="`当前用户：${currentUserName}`"
+                />
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item disabled>{{ currentUserName }}</el-dropdown-item>
@@ -878,6 +882,8 @@ watch(
                   placement="bottom-start"
                   width="420"
                   popper-class="emby-query-popper"
+                  :teleported="false"
+                  :popper-options="{ strategy: 'fixed' }"
                   :disabled="mediaQueryDisabled"
                 >
                   <template #reference>
@@ -974,6 +980,8 @@ watch(
                   placement="bottom-start"
                   width="460"
                   popper-class="emby-query-popper"
+                  :teleported="false"
+                  :popper-options="{ strategy: 'fixed' }"
                   :disabled="mediaQueryDisabled"
                 >
                   <template #reference>
@@ -1024,6 +1032,8 @@ watch(
                   placement="bottom-start"
                   width="260"
                   popper-class="emby-query-popper"
+                  :teleported="false"
+                  :popper-options="{ strategy: 'fixed' }"
                   :disabled="mediaQueryDisabled"
                 >
                   <template #reference>
@@ -1314,9 +1324,26 @@ watch(
 
 .toolbar-search-trigger,
 .toolbar-user-trigger {
-  width: 40px;
-  height: 40px;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  box-sizing: border-box;
   transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+
+/* 固定图标盒尺寸，避免 Element Plus 默认行高或按钮内边距裁切 SVG。 */
+.toolbar-search-trigger :deep(.el-icon),
+.toolbar-user-trigger :deep(.el-icon) {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+}
+
+.toolbar-search-trigger :deep(.el-icon svg),
+.toolbar-user-trigger :deep(.el-icon svg) {
+  width: 100%;
+  height: 100%;
 }
 
 .toolbar-search-trigger:hover,
