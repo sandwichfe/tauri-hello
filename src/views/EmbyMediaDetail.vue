@@ -126,6 +126,13 @@ interface EmbyItemDetail extends EmbyItem {
   Path?: string;
   DateCreated?: string;
   PremiereDate?: string;
+  UserData?: EmbyUserData;
+}
+
+interface EmbyUserData {
+  PlaybackPositionTicks?: number;
+  PlayedPercentage?: number;
+  Played?: boolean;
 }
 
 interface DetailImageRef {
@@ -164,6 +171,19 @@ const audioStreams = computed(() => activeMediaSource.value?.MediaStreams?.filte
 const mainVideoStream = computed(() => videoStreams.value[0]);
 const mainAudioStream = computed(() => audioStreams.value.find((stream) => stream.IsDefault) || audioStreams.value[0]);
 const canPlayDetail = computed(() => Boolean(detailItem.value?.Id && activeMediaSource.value));
+const playbackResume = computed(() => {
+  const item = detailItem.value;
+  const positionTicks = Math.max(0, item?.UserData?.PlaybackPositionTicks || 0);
+  if (!item || item.UserData?.Played || positionTicks <= 0) return null;
+
+  const durationTicks = item.RunTimeTicks || activeMediaSource.value?.RunTimeTicks || 0;
+  const calculatedPercentage = durationTicks > 0 ? (positionTicks / durationTicks) * 100 : item.UserData?.PlayedPercentage || 0;
+  return {
+    positionTicks,
+    percentage: Math.min(Math.max(calculatedPercentage, 0), 100),
+    label: `上次播放至 ${formatPlaybackTime(positionTicks)}${durationTicks > 0 ? ` / ${formatPlaybackTime(durationTicks)}` : ''}`,
+  };
+});
 const detailBackgroundImage = computed(() => {
   const backdrop = detailImageRefs.value.find((image) => image.type === 'Backdrop');
   if (backdrop && detailImageMap.value[backdrop.key]) return detailImageMap.value[backdrop.key];
@@ -246,6 +266,15 @@ const formatRuntime = (ticks?: number) => {
   if (hours > 0) return `${hours}h`;
   return `${minutes}m`;
 };
+
+function formatPlaybackTime(ticks: number) {
+  const totalSeconds = Math.max(0, Math.floor(ticks / 10000000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const segments = hours > 0 ? [hours, minutes, seconds] : [minutes, seconds];
+  return segments.map((segment) => String(segment).padStart(2, '0')).join(':');
+}
 
 const formatEndTime = (ticks?: number) => {
   if (!ticks) return '';
@@ -493,6 +522,21 @@ const openSimilarDetail = (item: EmbyItem) => {
   emit('media-click', item, similarPosterMap.value[item.Id] || '');
 };
 
+const updatePlaybackPosition = (payload: { itemId: string; positionTicks: number; played?: boolean }) => {
+  const item = detailItem.value;
+  if (!item || item.Id !== payload.itemId) return;
+
+  const durationTicks = item.RunTimeTicks || item.MediaSources?.[0]?.RunTimeTicks || 0;
+  // 播放器回传后立即刷新详情页，避免等待下一次从服务器加载详情。
+  item.UserData = {
+    ...item.UserData,
+    PlaybackPositionTicks: payload.played ? 0 : payload.positionTicks,
+    PlayedPercentage:
+      durationTicks > 0 ? Math.min((payload.positionTicks / durationTicks) * 100, 100) : item.UserData?.PlayedPercentage,
+    Played: Boolean(payload.played),
+  };
+};
+
 const handleSimilarClick = (item: EmbyItem) => {
   // Avoid opening a similar item when mouse drag ends with a click event.
   if (preventSimilarClick) return;
@@ -607,6 +651,23 @@ onUnmounted(() => {
                 <el-icon v-if="row.label === '评分'"><Star /></el-icon>
                 {{ row.value }}
               </span>
+            </div>
+            <div v-if="playbackResume" class="resume-progress">
+              <div class="resume-progress-label">
+                <span>{{ playbackResume.label }}</span>
+                <span>{{ Math.round(playbackResume.percentage) }}%</span>
+              </div>
+              <div
+                class="resume-progress-track"
+                role="progressbar"
+                aria-label="上次播放进度"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="Math.round(playbackResume.percentage)"
+                :aria-valuetext="playbackResume.label"
+              >
+                <span :style="{ width: `${playbackResume.percentage}%` }"></span>
+              </div>
             </div>
             <div class="detail-actions">
               <el-button
@@ -798,7 +859,7 @@ onUnmounted(() => {
       </section>
     </div>
 
-    <EmbyPlayer ref="embyPlayerRef" />
+    <EmbyPlayer ref="embyPlayerRef" @progress-update="updatePlaybackPosition" />
   </div>
 </template>
 
@@ -921,6 +982,43 @@ onUnmounted(() => {
 
 .detail-facts .el-icon {
   color: #e6a23c;
+}
+
+.resume-progress {
+  width: min(520px, 100%);
+  margin-top: 18px;
+}
+
+.resume-progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 7px;
+  color: #4b5563;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.resume-progress-track {
+  width: 100%;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #d8dee8;
+}
+
+.resume-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #409eff;
+  transition: width 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resume-progress-track span {
+    transition: none;
+  }
 }
 
 .detail-actions {

@@ -20,6 +20,10 @@ interface EmbyPlaybackItem {
     Primary?: string;
   };
   BackdropImageTags?: string[];
+  UserData?: {
+    PlaybackPositionTicks?: number;
+    Played?: boolean;
+  };
 }
 
 interface BifPreviewFrame {
@@ -33,6 +37,13 @@ interface BifPreviewData {
   frames: BifPreviewFrame[];
 }
 
+const emit = defineEmits<{
+  (event: 'progress-update', payload: { itemId: string; positionTicks: number; played?: boolean }): void;
+}>();
+
+const TICKS_PER_SECOND = 10000000;
+const PROGRESS_REPORT_INTERVAL_TICKS = TICKS_PER_SECOND * 10;
+
 const playerVisible = ref(false);
 const playerContainerRef = ref<HTMLDivElement | null>(null);
 const playbackItem = ref<EmbyPlaybackItem | null>(null);
@@ -45,6 +56,13 @@ let hlsPlayer: Hls | null = null;
 let playbackErrorShown = false;
 let progressPreviewAbortController: AbortController | null = null;
 let progressPreviewCleanup: (() => void) | null = null;
+let playSessionId = '';
+let resumePositionTicks = 0;
+let resumePositionApplied = false;
+let playbackStarted = false;
+let playbackStopped = false;
+let playbackPaused = false;
+let lastReportedPositionTicks = 0;
 
 const normalizedServerUrl = () => {
   const serverUrl = authSession.value?.serverUrl || '';
@@ -52,6 +70,140 @@ const normalizedServerUrl = () => {
 };
 
 const activeMediaSource = () => playbackItem.value?.MediaSources?.[0];
+
+const createPlaySessionId = () =>
+  typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+const getCurrentPositionTicks = (player = artPlayer) => {
+  const seconds = player?.currentTime || 0;
+  return Number.isFinite(seconds) ? Math.max(0, Math.round(seconds * TICKS_PER_SECOND)) : 0;
+};
+
+const buildPlaybackState = (player = artPlayer) => {
+  const item = playbackItem.value;
+  if (!item) return null;
+
+  return {
+    ItemId: item.Id,
+    MediaSourceId: activeMediaSource()?.Id,
+    PlaySessionId: playSessionId,
+    PositionTicks: getCurrentPositionTicks(player),
+  };
+};
+
+const postPlaybackReport = async (path: string, body: Record<string, unknown>) => {
+  const session = authSession.value;
+  if (!session) return;
+
+  try {
+    const response = await fetch(`${normalizedServerUrl()}/emby${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Emby-Token': session.accessToken,
+      },
+      body: JSON.stringify(body),
+      keepalive: path.endsWith('/Stopped'),
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+  } catch (error) {
+    // 进度上报失败不能中断本地播放，保留日志供排查服务端或网络问题。
+    console.warn(`Emby 播放进度上报失败（${path}）`, error);
+  }
+};
+
+const markItemUnplayed = async (itemId: string, serverUrl: string, session: EmbyAuthSession) => {
+  // 已看完的条目在重新播放前先重置服务端状态，后续进度才会重新进入 Resume 列表。
+  const response = await fetch(
+    `${serverUrl}/emby/Users/${encodeURIComponent(session.userId)}/PlayedItems/${encodeURIComponent(itemId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        'X-Emby-Token': session.accessToken,
+      },
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`重置观看状态失败：HTTP ${response.status}`);
+  }
+  return (await response.json()) as NonNullable<EmbyPlaybackItem['UserData']>;
+};
+
+const emitPlaybackPosition = (positionTicks: number, played = false) => {
+  const itemId = playbackItem.value?.Id;
+  if (itemId) {
+    emit('progress-update', { itemId, positionTicks, played });
+  }
+};
+
+const startPlaybackReporting = (player: Artplayer) => {
+  if (playbackStarted || playbackStopped) return;
+
+  const state = buildPlaybackState(player);
+  if (!state) return;
+
+  playbackStarted = true;
+  lastReportedPositionTicks = state.PositionTicks;
+  emitPlaybackPosition(state.PositionTicks);
+  void postPlaybackReport('/Sessions/Playing', {
+    ...state,
+    CanSeek: true,
+    IsPaused: false,
+    IsMuted: player.muted,
+    VolumeLevel: Math.round(player.volume * 100),
+    RunTimeTicks: playbackItem.value?.RunTimeTicks || activeMediaSource()?.RunTimeTicks,
+    PlayMethod: 'Transcode',
+    EventName: 'TimeUpdate',
+  });
+};
+
+const reportPlaybackProgress = (eventName: 'TimeUpdate' | 'Pause' | 'Unpause', force = false) => {
+  if (!playbackStarted || playbackStopped || !artPlayer) return;
+
+  const state = buildPlaybackState(artPlayer);
+  if (!state || (!force && Math.abs(state.PositionTicks - lastReportedPositionTicks) < PROGRESS_REPORT_INTERVAL_TICKS)) {
+    return;
+  }
+
+  lastReportedPositionTicks = state.PositionTicks;
+  emitPlaybackPosition(state.PositionTicks);
+  void postPlaybackReport('/Sessions/Playing/Progress', {
+    ...state,
+    CanSeek: true,
+    IsPaused: !artPlayer.playing,
+    IsMuted: artPlayer.muted,
+    VolumeLevel: Math.round(artPlayer.volume * 100),
+    PlayMethod: 'Transcode',
+    PlaybackRate: artPlayer.playbackRate,
+    EventName: eventName,
+  });
+};
+
+const stopPlaybackReporting = (played = false) => {
+  if (!playbackStarted || playbackStopped) return;
+
+  const state = buildPlaybackState();
+  playbackStopped = true;
+  if (!state) return;
+
+  emitPlaybackPosition(state.PositionTicks, played);
+  void postPlaybackReport('/Sessions/Playing/Stopped', {
+    ...state,
+    Failed: false,
+  });
+};
+
+const resetPlaybackTracking = (item: EmbyPlaybackItem) => {
+  playSessionId = createPlaySessionId();
+  resumePositionTicks = item.UserData?.Played ? 0 : Math.max(0, item.UserData?.PlaybackPositionTicks || 0);
+  resumePositionApplied = false;
+  playbackStarted = false;
+  playbackStopped = false;
+  playbackPaused = false;
+  lastReportedPositionTicks = resumePositionTicks;
+};
 
 const loadPosterUrl = async (item: EmbyPlaybackItem, session: EmbyAuthSession, version: number) => {
   const imageType = item.BackdropImageTags?.length ? 'Backdrop' : item.ImageTags?.Primary ? 'Primary' : '';
@@ -206,10 +358,7 @@ const buildPlaybackUrl = () => {
   url.searchParams.set('api_key', session.accessToken);
   url.searchParams.set('DeviceId', 'sandwich-littletool-tauri');
   url.searchParams.set('UserId', session.userId);
-  url.searchParams.set(
-    'PlaySessionId',
-    typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-  );
+  url.searchParams.set('PlaySessionId', playSessionId);
   url.searchParams.set('VideoCodec', 'h264');
   url.searchParams.set('AudioCodec', 'aac');
   url.searchParams.set('SegmentContainer', 'ts');
@@ -262,6 +411,32 @@ const initializePlayer = () => {
     },
   });
   artPlayer.on('video:error', showPlaybackError);
+  artPlayer.once('video:loadedmetadata', () => {
+    if (resumePositionApplied || !artPlayer) return;
+
+    // 元数据就绪后再设置 currentTime，确保 HLS 能准确跳到服务器保存的断点。
+    const resumeSeconds = resumePositionTicks / TICKS_PER_SECOND;
+    const maxPosition = artPlayer.duration > 1 ? artPlayer.duration - 1 : resumeSeconds;
+    artPlayer.currentTime = Math.min(resumeSeconds, maxPosition);
+    resumePositionApplied = true;
+  });
+  artPlayer.on('video:playing', () => {
+    if (!artPlayer) return;
+    if (!playbackStarted) {
+      startPlaybackReporting(artPlayer);
+    } else if (playbackPaused) {
+      playbackPaused = false;
+      reportPlaybackProgress('Unpause', true);
+    }
+  });
+  artPlayer.on('video:timeupdate', () => reportPlaybackProgress('TimeUpdate'));
+  artPlayer.on('video:pause', () => {
+    if (!playbackStarted || playbackStopped) return;
+    playbackPaused = true;
+    reportPlaybackProgress('Pause', true);
+  });
+  artPlayer.on('video:seeked', () => reportPlaybackProgress('TimeUpdate', true));
+  artPlayer.on('video:ended', () => stopPlaybackReporting(true));
   installProgressPreview(artPlayer);
 };
 
@@ -394,12 +569,12 @@ const play = async (itemId: string) => {
 
   const currentVersion = playLoadVersion + 1;
   playLoadVersion = currentVersion;
-  authSession.value = savedSession;
+  const serverUrl = normalizeEmbyServerUrl(savedSession.serverUrl).replace(/\/emby$/i, '');
   posterUrl.value = '';
 
   try {
     const item = await invoke<EmbyPlaybackItem>('emby_get_item_detail', {
-      serverUrl: normalizedServerUrl(),
+      serverUrl,
       userId: savedSession.userId,
       itemId: targetItemId,
       accessToken: savedSession.accessToken,
@@ -411,7 +586,17 @@ const play = async (itemId: string) => {
       return;
     }
 
+    if (item.UserData?.Played) {
+      const userData = await markItemUnplayed(item.Id, serverUrl, savedSession);
+      if (currentVersion !== playLoadVersion) return;
+      item.UserData = { ...item.UserData, ...userData };
+    }
+
+    stopPlaybackReporting();
+    destroyPlayer();
+    authSession.value = savedSession;
     playbackItem.value = item;
+    resetPlaybackTracking(item);
     await loadPosterUrl(item, savedSession, currentVersion);
     if (currentVersion !== playLoadVersion) return;
 
@@ -432,6 +617,7 @@ const play = async (itemId: string) => {
 const close = () => {
   playLoadVersion += 1;
   const wasVisible = playerVisible.value;
+  stopPlaybackReporting();
   playerVisible.value = false;
   if (!wasVisible) {
     destroyPlayer();
@@ -443,6 +629,7 @@ const close = () => {
 
 const handleClosed = () => {
   playLoadVersion += 1;
+  stopPlaybackReporting();
   destroyPlayer();
   playbackItem.value = null;
   authSession.value = null;
@@ -453,6 +640,7 @@ defineExpose({ play, close });
 
 onBeforeUnmount(() => {
   playLoadVersion += 1;
+  stopPlaybackReporting();
   destroyPlayer();
 });
 </script>
