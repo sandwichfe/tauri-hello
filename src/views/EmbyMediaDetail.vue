@@ -116,6 +116,8 @@ const detailPrimaryPoster = computed(() => {
   if (!detailItem.value?.Id) return '';
   return detailImageMap.value[`${detailItem.value.Id}-Primary-0`] || activePosterUrl.value || '';
 });
+// 影片图片与艺术图列表只展示 Emby 返回的艺术图片，海报仍保留给详情顶部使用。
+const artworkImageRefs = computed(() => detailImageRefs.value.filter((image) => image.type !== 'Primary'));
 const creditPeople = computed(() => {
   const people = detailItem.value?.People || [];
   // 详情页演职人员只展示当前需求关心的演员和导演，避免其它幕后类型挤占横向列表。
@@ -497,7 +499,7 @@ onUnmounted(() => {
     </div>
 
     <div v-if="detailItem" class="detail-scroll">
-      <section v-if="detailImageRefs.length > 0" class="detail-section">
+      <section v-if="artworkImageRefs.length > 0" class="detail-section">
         <div class="section-title">
           <el-icon><Picture /></el-icon>
           <h3>影片图片与艺术图</h3>
@@ -518,7 +520,7 @@ onUnmounted(() => {
             @mouseup="stopHorizontalDrag"
             @mouseleave="stopHorizontalDrag"
           >
-            <div v-for="image in detailImageRefs" :key="image.key" class="artwork-card">
+            <div v-for="image in artworkImageRefs" :key="image.key" class="artwork-card">
               <img v-if="detailImageMap[image.key]" :src="detailImageMap[image.key]" :alt="image.label" loading="lazy" />
               <div v-else class="poster-placeholder"><el-icon><Picture /></el-icon></div>
               <span>{{ image.label }}</span>
