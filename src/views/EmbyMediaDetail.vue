@@ -187,6 +187,8 @@ const playbackResume = computed(() => {
     label: `上次播放至 ${formatPlaybackTime(positionTicks)}${durationTicks > 0 ? ` / ${formatPlaybackTime(durationTicks)}` : ''}`,
   };
 });
+// 播放按钮和进度条使用同一份续播状态，避免文案与实际播放记录不一致。
+const playButtonLabel = computed(() => (playbackResume.value ? '继续播放' : '播放'));
 const detailBackgroundImage = computed(() => {
   const backdrop = detailImageRefs.value.find((image) => image.type === 'Backdrop');
   if (backdrop && detailImageMap.value[backdrop.key]) return detailImageMap.value[backdrop.key];
@@ -681,7 +683,8 @@ onUnmounted(() => {
           </div>
 
           <section class="detail-summary">
-            <h1>{{ detailItem.Name }}</h1>
+            <!-- 长标题最多展示两行，悬浮时通过 title 查看完整内容。 -->
+            <h1 :title="detailItem.Name">{{ detailItem.Name }}</h1>
             <div class="detail-facts">
               <span v-for="row in itemInfoRows" :key="row.label">
                 <el-icon v-if="row.label === '评分'"><Star /></el-icon>
@@ -712,10 +715,10 @@ onUnmounted(() => {
                 type="primary"
                 size="large"
                 :disabled="!canPlayDetail"
-                :title="canPlayDetail ? `播放 ${detailItem.Name}` : '暂无可播放媒体源'"
+                :title="canPlayDetail ? `${playButtonLabel} ${detailItem.Name}` : '暂无可播放媒体源'"
                 @click="openPlayer"
               >
-                播放
+                {{ playButtonLabel }}
               </el-button>
               <button
                 :class="['favorite-button', { active: detailItem.UserData?.IsFavorite }]"
@@ -732,8 +735,9 @@ onUnmounted(() => {
                 </svg>
               </button>
             </div>
-            <p v-if="detailItem.Overview" class="detail-overview">{{ detailItem.Overview }}</p>
           </section>
+          <!-- 简介独占下一行，避免被右侧摘要宽度限制；悬浮可查看完整内容。 -->
+          <p v-if="detailItem.Overview" class="detail-overview" :title="detailItem.Overview">{{ detailItem.Overview }}</p>
         </template>
       </div>
     </div>
@@ -965,8 +969,10 @@ onUnmounted(() => {
   position: relative;
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
-  align-items: end;
-  gap: 26px;
+  /* 海报和详情内容顶部对齐，避免简介高度变化时海报向下移动。 */
+  align-items: start;
+  column-gap: 26px;
+  row-gap: 18px;
   padding: 28px 34px;
   box-sizing: border-box;
   /* 浅色遮罩保留背景图层次，同时保证标题和简介在复杂图片上清晰可读。 */
@@ -1030,11 +1036,16 @@ onUnmounted(() => {
 .detail-summary h1 {
   margin: 0;
   max-width: 980px;
+  overflow: hidden;
+  display: -webkit-box;
   font-size: 34px;
   line-height: 1.18;
   font-weight: 700;
   letter-spacing: 0;
   color: #111827;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .detail-facts {
@@ -1093,6 +1104,7 @@ onUnmounted(() => {
     transition: none;
   }
 
+  .play-button,
   .favorite-button {
     transition: none;
   }
@@ -1106,19 +1118,25 @@ onUnmounted(() => {
 }
 
 .play-button {
-  min-width: 112px;
-  min-height: 44px;
-  border-color: #409eff;
-  background: #409eff;
+  min-width: 124px;
+  height: 44px;
+  padding: 0 22px;
+  border-color: #337ecc;
+  border-radius: 8px;
+  background: #337ecc;
+  box-shadow: 0 6px 16px rgba(51, 126, 204, 0.22);
   font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .play-button:not(.is-disabled):hover,
 .play-button:not(.is-disabled):focus-visible {
-  border-color: #66b1ff;
-  background: #66b1ff;
+  border-color: #409eff;
+  background: #409eff;
+  box-shadow: 0 8px 20px rgba(64, 158, 255, 0.28);
 }
 
 .play-button:not(.is-disabled):focus-visible {
@@ -1127,23 +1145,25 @@ onUnmounted(() => {
 
 .play-button.is-disabled {
   cursor: not-allowed;
+  box-shadow: none;
 }
 
-/* 收藏按钮保持与播放按钮一致的 44px 点击区域，并沿用列表页的心形状态反馈。 */
+/* 收藏按钮与播放按钮统一尺寸、圆角和轻阴影，并沿用列表页的心形状态反馈。 */
 .favorite-button {
   width: 44px;
   height: 44px;
   flex: 0 0 44px;
   padding: 0;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
+  border: 1px solid rgba(144, 147, 153, 0.28);
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #ffffff;
-  color: #606266;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 6px 16px rgba(31, 41, 55, 0.1);
+  color: #4b5563;
   cursor: pointer;
-  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
 .favorite-button svg {
@@ -1159,12 +1179,13 @@ onUnmounted(() => {
 .favorite-button:not(:disabled):hover,
 .favorite-button:not(:disabled):focus-visible,
 .favorite-button.active {
-  border-color: #e50914;
-  color: #e50914;
+  border-color: #f56c6c;
+  color: #f04444;
 }
 
 .favorite-button:not(:disabled):hover {
-  background: #fff5f5;
+  background: #fff7f7;
+  box-shadow: 0 8px 20px rgba(245, 108, 108, 0.16);
 }
 
 .favorite-button:focus-visible {
@@ -1179,14 +1200,21 @@ onUnmounted(() => {
 .favorite-button:disabled {
   cursor: wait;
   opacity: 0.58;
+  box-shadow: none;
 }
 
 .detail-overview {
-  max-width: 860px;
-  margin: 16px 0 0;
+  grid-column: 1 / -1;
+  max-width: none;
+  margin: 0;
+  overflow: hidden;
+  display: -webkit-box;
   color: #303133;
   line-height: 1.65;
   font-size: 14px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .detail-scroll {
