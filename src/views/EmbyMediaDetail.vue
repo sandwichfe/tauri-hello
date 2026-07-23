@@ -621,19 +621,25 @@ onUnmounted(() => {
 
 <template>
   <div ref="detailScrollRef" class="detail-view">
+    <!-- 独立吸顶头部避免返回入口随详情内容滚出可视区域。 -->
+    <header class="detail-header">
+      <el-button
+        :icon="ArrowLeft"
+        class="detail-back"
+        circle
+        aria-label="返回媒体列表"
+        @click="emit('back')"
+      />
+      <span class="detail-header-title" :title="detailItem?.Name || '媒体详情'">
+        {{ detailItem?.Name || '媒体详情' }}
+      </span>
+    </header>
+
     <div
       class="detail-hero"
       :style="detailBackgroundImage ? { backgroundImage: `url(${detailBackgroundImage})` } : undefined"
     >
       <div class="detail-hero-shade">
-        <el-button
-          :icon="ArrowLeft"
-          class="detail-back"
-          circle
-          aria-label="返回媒体列表"
-          @click="emit('back')"
-        />
-
         <div v-if="detailLoading" class="detail-loading">媒体详情加载中...</div>
         <div v-else-if="detailErrorMessage" class="detail-loading detail-error">{{ detailErrorMessage }}</div>
         <template v-else-if="detailItem">
@@ -876,6 +882,32 @@ onUnmounted(() => {
   background: #fff;
 }
 
+.detail-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  flex-shrink: 0;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 22px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #ebeef5;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.detail-header-title {
+  min-width: 0;
+  overflow: hidden;
+  color: #111827;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .detail-hero {
   flex-shrink: 0;
   min-height: 360px;
@@ -891,7 +923,7 @@ onUnmounted(() => {
   grid-template-columns: 190px minmax(0, 1fr);
   align-items: end;
   gap: 26px;
-  padding: 56px 34px 28px;
+  padding: 28px 34px;
   box-sizing: border-box;
   /* 浅色遮罩保留背景图层次，同时保证标题和简介在复杂图片上清晰可读。 */
   background:
@@ -900,10 +932,7 @@ onUnmounted(() => {
 }
 
 .detail-back {
-  position: absolute;
-  top: 18px;
-  left: 22px;
-  z-index: 1;
+  flex: 0 0 auto;
   box-shadow: 0 6px 18px rgba(31, 41, 55, 0.12);
 }
 
@@ -1327,6 +1356,10 @@ onUnmounted(() => {
 }
 
 @media (max-width: 720px) {
+  .detail-header {
+    padding: 0 16px;
+  }
+
   .detail-hero,
   .detail-hero-shade {
     min-height: auto;
@@ -1335,7 +1368,7 @@ onUnmounted(() => {
   .detail-hero-shade {
     grid-template-columns: 120px minmax(0, 1fr);
     gap: 16px;
-    padding: 62px 16px 22px;
+    padding: 22px 16px;
   }
 
   .detail-poster {
