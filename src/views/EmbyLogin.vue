@@ -130,18 +130,7 @@ restoreSavedLogin();
   <main class="emby-login-page">
     <!-- 背景光束仅用于强化页面层次，不承载交互内容。 -->
     <div class="login-backdrop" aria-hidden="true"></div>
-    <section class="login-panel" aria-labelledby="emby-login-title">
-      <div class="brand-row">
-        <div class="brand-mark" aria-hidden="true">
-          <span></span>
-        </div>
-        <span class="brand-name">Emby</span>
-      </div>
-      <div class="login-heading">
-        <p class="eyebrow">个人媒体库</p>
-        <h2 id="emby-login-title">欢迎回来</h2>
-        <p class="login-subtitle">连接你的 Emby 服务器，继续浏览媒体内容。</p>
-      </div>
+    <section class="login-panel" aria-label="Emby 登录">
       <div class="login-form">
         <div class="field-group">
           <label class="field-label" for="emby-server-url">服务器地址</label>
@@ -209,11 +198,11 @@ restoreSavedLogin();
   overflow: hidden;
   padding: 32px 24px;
   box-sizing: border-box;
-  color: #edf5ef;
+  color: #24342a;
   background:
-    linear-gradient(135deg, rgba(96, 167, 77, 0.2), transparent 42%),
-    linear-gradient(315deg, rgba(215, 170, 83, 0.12), transparent 46%),
-    #101917;
+    linear-gradient(135deg, rgba(160, 216, 119, 0.28), transparent 42%),
+    linear-gradient(315deg, rgba(236, 204, 132, 0.16), transparent 46%),
+    #f4f8f5;
 }
 
 /* 使用网格与定向光束营造媒体空间感，避免背景元素干扰登录操作。 */
@@ -226,10 +215,10 @@ restoreSavedLogin();
 
 .emby-login-page::before {
   inset: 0;
-  opacity: 0.38;
+  opacity: 0.62;
   background-image:
-    linear-gradient(rgba(237, 245, 239, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(237, 245, 239, 0.035) 1px, transparent 1px);
+    linear-gradient(rgba(68, 98, 75, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(68, 98, 75, 0.055) 1px, transparent 1px);
   background-size: 36px 36px;
   mask-image: linear-gradient(to bottom, black, transparent 85%);
 }
@@ -239,8 +228,8 @@ restoreSavedLogin();
   height: 150%;
   top: -48%;
   right: -12%;
-  opacity: 0.18;
-  background: linear-gradient(90deg, transparent, #a4d86c, transparent);
+  opacity: 0.42;
+  background: linear-gradient(90deg, transparent, #c5eaa6, transparent);
   filter: blur(18px);
   transform: rotate(28deg);
   animation: backdrop-sweep 14s ease-in-out infinite alternate;
@@ -252,9 +241,9 @@ restoreSavedLogin();
   height: min(72vw, 860px);
   top: 50%;
   left: 50%;
-  border: 1px solid rgba(174, 221, 126, 0.12);
+  border: 1px solid rgba(111, 166, 75, 0.16);
   transform: translate(-50%, -50%) rotate(45deg);
-  box-shadow: inset 0 0 100px rgba(121, 191, 77, 0.06);
+  box-shadow: inset 0 0 100px rgba(121, 191, 77, 0.09);
   animation: backdrop-breathe 8s ease-in-out infinite alternate;
 }
 
@@ -263,12 +252,12 @@ restoreSavedLogin();
   z-index: 1;
   width: min(420px, 100%);
   padding: 34px;
-  border: 1px solid rgba(232, 246, 226, 0.18);
+  border: 1px solid rgba(111, 142, 119, 0.22);
   border-radius: 8px;
-  background: rgba(21, 33, 29, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 28px 70px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    0 28px 70px rgba(48, 78, 57, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(16px);
   animation: panel-arrive 480ms cubic-bezier(0.2, 0.75, 0.3, 1) both;
 }
@@ -288,7 +277,7 @@ restoreSavedLogin();
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #f5faf2;
+  color: #203128;
 }
 
 .brand-mark {
@@ -298,10 +287,10 @@ restoreSavedLogin();
   height: 30px;
   place-items: center;
   overflow: hidden;
-  border: 1px solid rgba(211, 244, 176, 0.6);
+  border: 1px solid #6ca63f;
   border-radius: 50%;
   background: #78b949;
-  box-shadow: 0 0 20px rgba(120, 185, 73, 0.28);
+  box-shadow: 0 8px 18px rgba(120, 185, 73, 0.24);
 }
 
 .brand-mark span {
@@ -310,7 +299,7 @@ restoreSavedLogin();
   margin-left: 3px;
   border-top: 6px solid transparent;
   border-bottom: 6px solid transparent;
-  border-left: 9px solid #142018;
+  border-left: 9px solid #ffffff;
 }
 
 .brand-name {
@@ -320,40 +309,11 @@ restoreSavedLogin();
   letter-spacing: 0;
 }
 
-.login-heading {
-  margin-top: 34px;
-}
-
-.eyebrow {
-  margin: 0 0 8px;
-  color: #a9cc92;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: 0.08em;
-}
-
-.login-panel h2 {
-  margin: 0;
-  color: #f5faf2;
-  font-size: 28px;
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: 0;
-}
-
-.login-subtitle {
-  margin: 10px 0 0;
-  color: #afbab2;
-  font-size: 14px;
-  line-height: 1.65;
-}
-
 .login-form {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  margin-top: 28px;
+  margin-top: 0;
 }
 
 .field-group {
@@ -363,7 +323,7 @@ restoreSavedLogin();
 }
 
 .field-label {
-  color: #d8e4d9;
+  color: #34483a;
   font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
@@ -372,31 +332,31 @@ restoreSavedLogin();
 .login-input :deep(.el-input__wrapper) {
   min-height: 44px;
   padding: 1px 13px;
-  border: 1px solid rgba(220, 237, 214, 0.14);
+  border: 1px solid #d8e3da;
   border-radius: 6px;
-  background: rgba(7, 14, 11, 0.38);
+  background: #f9fbf9;
   box-shadow: none;
   transition: border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
 }
 
 .login-input :deep(.el-input__wrapper:hover) {
-  border-color: rgba(169, 211, 127, 0.4);
-  background: rgba(7, 14, 11, 0.5);
+  border-color: #aacb91;
+  background: #ffffff;
 }
 
 .login-input :deep(.el-input__wrapper.is-focus) {
   border-color: #8acb55;
-  background: rgba(7, 14, 11, 0.64);
+  background: #ffffff;
   box-shadow: 0 0 0 3px rgba(138, 203, 85, 0.16);
 }
 
 .login-input :deep(.el-input__inner) {
-  color: #f2f8ef;
+  color: #223128;
   font-size: 14px;
 }
 
 .login-input :deep(.el-input__inner::placeholder) {
-  color: #77877c;
+  color: #7b897f;
 }
 
 .remember-password {
@@ -404,7 +364,7 @@ restoreSavedLogin();
 }
 
 .remember-password :deep(.el-checkbox__label) {
-  color: #b9c7bb;
+  color: #526158;
   font-size: 13px;
 }
 
@@ -454,9 +414,9 @@ restoreSavedLogin();
   padding: 9px 11px;
   border: 1px solid rgba(255, 139, 139, 0.35);
   border-radius: 5px;
-  background: rgba(146, 40, 40, 0.18);
+  background: #fff5f5;
   font-size: 13px;
-  color: #ffc0c0;
+  color: #b42323;
   line-height: 1.5;
 }
 
@@ -502,13 +462,6 @@ restoreSavedLogin();
     padding: 28px 22px;
   }
 
-  .login-heading {
-    margin-top: 28px;
-  }
-
-  .login-panel h2 {
-    font-size: 25px;
-  }
 }
 
 /* 用户选择减少动态效果时，保留界面层次但停止非必要动画。 */
