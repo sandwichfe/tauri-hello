@@ -1194,7 +1194,7 @@ watch(
 .emby-layout {
   height: 100%;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr); /* 桌面端侧栏略收窄，给右侧媒体区域留出更多空间。 */
+  grid-template-columns: clamp(185px, 22%, 260px) minmax(0, 1fr); /* 桌面端侧栏保持紧凑的响应式宽度，并限制上下限避免挤压两侧内容。 */
   box-sizing: border-box; /* 避免顶部边框叠加到 100% 高度外触发页面级滚动条。 */
   overflow: hidden;
   border-top: 1px solid #ebeef5;
