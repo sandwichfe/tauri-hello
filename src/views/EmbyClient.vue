@@ -9,6 +9,7 @@ import {
   MoreFilled,
   Picture,
   Search,
+  User,
   VideoCamera,
 } from '@element-plus/icons-vue';
 import EmbyLogin from './EmbyLogin.vue';
@@ -783,11 +784,7 @@ watch(
     <div v-else-if="isLoggedIn" class="emby-layout">
       <aside class="emby-sidebar">
         <div class="sidebar-head">
-          <div>
-            <div class="sidebar-title">媒体库</div>
-            <div class="sidebar-user">{{ currentUserName }}</div>
-          </div>
-          <el-button link type="primary" @click="handleLogout">退出</el-button>
+          <div class="sidebar-title">媒体库</div>
         </div>
 
         <div v-if="libraryLoading" class="sidebar-status">媒体库加载中...</div>
@@ -810,46 +807,64 @@ watch(
         <!-- 列表进入详情时只隐藏不销毁，保留已加载数据、海报节点和滚动位置。 -->
         <section v-show="!routeItemId && !routePersonId" class="media-list-pane">
           <div class="media-toolbar">
-            <div>
-              <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
-              <span>{{ mediaTotalText }}<template v-if="posterLoading">，海报加载中...</template></span>
-            </div>
-            <div ref="toolbarSearchRef" class="toolbar-search">
-              <el-tooltip v-if="!searchExpanded" content="搜索媒体" placement="top">
-                <el-button
-                  :class="['toolbar-search-trigger', { active: searchKeyword.trim() }]"
-                  :icon="Search"
-                  :disabled="mediaQueryDisabled"
-                  circle
-                  aria-label="展开搜索"
-                  @click="expandToolbarSearch"
-                />
-              </el-tooltip>
-              <!-- 搜索框从图标展开，放在原刷新按钮位置，保持主工具栏右侧操作集中。 -->
-              <div v-else class="toolbar-search-field">
-                <el-input
-                  ref="toolbarSearchInputRef"
-                  v-model="searchKeyword"
-                  aria-label="搜索媒体标题"
-                  placeholder="搜索标题、文件名"
-                  clearable
-                  :disabled="mediaQueryDisabled"
-                  :prefix-icon="Search"
-                  @clear="resetSearchQuery"
-                  @keyup.enter="applySearchQuery"
-                >
-                  <template #append>
-                    <el-button
-                      class="toolbar-search-button"
-                      :icon="Search"
-                      :disabled="mediaQueryDisabled"
-                      @click="applySearchQuery"
-                    >
-                      搜索
-                    </el-button>
-                  </template>
-                </el-input>
+            <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
+            <!-- 顶部右侧只保留搜索和当前用户两个主要入口。 -->
+            <div class="toolbar-actions">
+              <div ref="toolbarSearchRef" class="toolbar-search">
+                <el-tooltip v-if="!searchExpanded" content="搜索媒体" placement="top">
+                  <el-button
+                    :class="['toolbar-search-trigger', { active: searchKeyword.trim() }]"
+                    :icon="Search"
+                    :disabled="mediaQueryDisabled"
+                    circle
+                    aria-label="展开搜索"
+                    @click="expandToolbarSearch"
+                  />
+                </el-tooltip>
+                <!-- 搜索框从图标向左展开，保持右上操作入口集中。 -->
+                <div v-else class="toolbar-search-field">
+                  <el-input
+                    ref="toolbarSearchInputRef"
+                    v-model="searchKeyword"
+                    aria-label="搜索媒体标题"
+                    placeholder="搜索标题、文件名"
+                    clearable
+                    :disabled="mediaQueryDisabled"
+                    :prefix-icon="Search"
+                    @clear="resetSearchQuery"
+                    @keyup.enter="applySearchQuery"
+                  >
+                    <template #append>
+                      <el-button
+                        class="toolbar-search-button"
+                        :icon="Search"
+                        :disabled="mediaQueryDisabled"
+                        @click="applySearchQuery"
+                      >
+                        搜索
+                      </el-button>
+                    </template>
+                  </el-input>
+                </div>
               </div>
+
+              <!-- 用户入口集中展示登录信息，并保留退出登录操作。 -->
+              <el-dropdown trigger="click" placement="bottom-end">
+                <el-tooltip :content="`当前用户：${currentUserName}`" placement="top">
+                  <el-button
+                    class="toolbar-user-trigger"
+                    :icon="User"
+                    circle
+                    :aria-label="`当前用户：${currentUserName}`"
+                  />
+                </el-tooltip>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item disabled>{{ currentUserName }}</el-dropdown-item>
+                    <el-dropdown-item divided @click="handleLogout">退出登录</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </div>
           </div>
 
@@ -1038,6 +1053,10 @@ watch(
                   重置
                 </el-button>
               </div>
+              <!-- 媒体总数跟随筛选栏显示，并始终靠右对齐。 -->
+              <span class="media-total">
+                {{ mediaTotalText }}<template v-if="posterLoading">，海报加载中...</template>
+              </span>
             </div>
           </div>
 
@@ -1182,9 +1201,7 @@ watch(
 
 .sidebar-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+  align-items: center;
   padding: 0 6px 12px;
 }
 
@@ -1192,16 +1209,6 @@ watch(
   font-size: 15px;
   font-weight: 600;
   color: #303133;
-}
-
-.sidebar-user {
-  margin-top: 4px;
-  max-width: 130px;
-  font-size: 12px;
-  color: #909399;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .sidebar-status {
@@ -1280,19 +1287,23 @@ watch(
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 18px 12px;
-  border-bottom: 1px solid #ebeef5;
+  padding: 16px 18px 10px;
 }
 
-.media-toolbar > div:first-child {
+.media-toolbar h2 {
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.media-toolbar span {
-  display: inline-block;
-  margin-top: 5px;
-  font-size: 13px;
-  color: #909399;
+/* 标题行右侧只承载搜索和用户入口，并在搜索展开时保持稳定对齐。 */
+.toolbar-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .toolbar-search {
@@ -1301,14 +1312,17 @@ watch(
   justify-content: flex-end;
 }
 
-.toolbar-search-trigger {
+.toolbar-search-trigger,
+.toolbar-user-trigger {
   width: 40px;
   height: 40px;
   transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
 }
 
 .toolbar-search-trigger:hover,
-.toolbar-search-trigger:focus {
+.toolbar-search-trigger:focus,
+.toolbar-user-trigger:hover,
+.toolbar-user-trigger:focus {
   border-color: #409eff;
   color: #1677d2;
   background: #f5f9ff;
@@ -1374,15 +1388,25 @@ watch(
 
 .media-query-bar {
   flex-shrink: 0;
-  padding: 12px 18px;
+  padding: 0 18px 14px;
   border-bottom: 1px solid #ebeef5;
-  background: #fafbfc;
+  background: #ffffff;
 }
 
 .query-control-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
+}
+
+/* 总数固定在筛选栏右侧，避免筛选项宽度变化时跟随移动。 */
+.media-total {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 13px;
+  color: #909399;
+  white-space: nowrap;
 }
 
 .query-filter-group {
@@ -1803,8 +1827,14 @@ watch(
     flex-wrap: wrap;
   }
 
-  .toolbar-search {
+  /* 搜索展开时操作区在窄屏独占一行，避免与标题和用户按钮重叠。 */
+  .toolbar-actions {
     width: 100%;
+  }
+
+  .toolbar-search {
+    flex: 1;
+    min-width: 0;
   }
 
   .toolbar-search-field {
@@ -1822,6 +1852,11 @@ watch(
 
   .query-filter-group {
     width: 100%;
+  }
+
+  .media-total {
+    width: 100%;
+    text-align: right;
   }
 
   .query-pill {
