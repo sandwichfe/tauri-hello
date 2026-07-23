@@ -1,0 +1,111 @@
+// Emby 媒体库与媒体项结构，只保留列表展示需要的字段。
+export interface EmbyImageTags {
+  Primary?: string;
+  Art?: string;
+  Banner?: string;
+  Logo?: string;
+  Thumb?: string;
+  Disc?: string;
+}
+
+// 媒体列表只读取当前用户的收藏状态。
+export interface EmbyUserData {
+  IsFavorite?: boolean;
+}
+
+// 列表媒体项保留展示、筛选和详情跳转所需字段。
+export interface EmbyItem {
+  Id: string;
+  Name: string;
+  Type?: string;
+  ProductionYear?: number;
+  CommunityRating?: number;
+  RunTimeTicks?: number;
+  OfficialRating?: string;
+  ChildCount?: number;
+  Width?: number;
+  Height?: number;
+  PrimaryImageTag?: string;
+  ImageTags?: EmbyImageTags;
+  BackdropImageTags?: string[];
+  ScreenshotImageTags?: string[];
+  UserData?: EmbyUserData;
+}
+
+// Emby 列表命令统一返回 Items 和总数。
+export interface EmbyListResponse {
+  Items?: EmbyItem[];
+  TotalRecordCount?: number;
+}
+
+// Emby 列表接口共享的认证参数。
+export interface EmbyAuthRequest extends Record<string, unknown> {
+  serverUrl: string;
+  userId: string;
+  accessToken: string;
+}
+
+// 媒体列表查询参数与 Rust 命令保持同名，避免调用层重复拼装参数。
+export interface EmbyLibraryItemsRequest extends EmbyAuthRequest {
+  libraryId: string;
+  favoriteOnly: boolean;
+  startIndex: number;
+  limit: number;
+  itemType: string;
+  itemFilters: string;
+  videoType: string;
+  searchTerm: string;
+  productionYear?: number;
+  sortBy: string;
+  sortOrder: string;
+}
+
+// 收藏命令在认证参数之外携带媒体和目标状态。
+export interface EmbyFavoriteRequest extends EmbyAuthRequest {
+  itemId: string;
+  isFavorite: boolean;
+}
+
+// 图片缓存命令按图片类型、序号和目标宽度生成本地资源。
+export interface EmbyImageCacheRequest extends Record<string, unknown> {
+  serverUrl: string;
+  itemId: string;
+  accessToken: string;
+  imageType: string;
+  imageIndex: number;
+  maxWidth: number;
+}
+
+// 人物详情跳转只依赖基础人物信息。
+export interface EmbyPerson {
+  Id?: string;
+  Name?: string;
+  Role?: string;
+  Type?: string;
+}
+
+// 下拉选项保持统一结构，便于模板和本地偏好校验复用。
+export interface EmbyClientOption {
+  label: string;
+  value: string;
+}
+
+// 图片样式值同时用于页面状态和本地偏好。
+export type EmbyImageStyle = 'poster' | 'backdrop';
+
+// 排序偏好字段保持可选，以兼容旧版或不完整的本地数据。
+export interface EmbySortPreference {
+  sortBy?: string;
+  sortOrder?: string;
+}
+
+// 页面保存的详情路由信息只包含标题和已缓存的海报地址。
+export interface EmbyRoutePersonInfo {
+  name: string;
+  posterUrl: string;
+}
+
+// 播放器组件只向客户端页面暴露播放入口。
+export interface EmbyPlayerExpose {
+  play: (itemId: string) => Promise<void>;
+}

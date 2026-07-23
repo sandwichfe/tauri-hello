@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import {
   ArrowDown,
@@ -24,48 +24,45 @@ import {
   normalizeEmbyServerUrl,
   readSavedEmbySession,
 } from '../utils/embyAuth';
-
-// Emby 媒体库与媒体项结构，只保留列表展示需要的字段。
-interface EmbyItem {
-  Id: string;
-  Name: string;
-  Type?: string;
-  ProductionYear?: number;
-  CommunityRating?: number;
-  RunTimeTicks?: number;
-  OfficialRating?: string;
-  ChildCount?: number;
-  Width?: number;
-  Height?: number;
-  PrimaryImageTag?: string;
-  ImageTags?: {
-    Primary?: string;
-    Art?: string;
-    Banner?: string;
-    Logo?: string;
-    Thumb?: string;
-    Disc?: string;
-  };
-  BackdropImageTags?: string[];
-  ScreenshotImageTags?: string[];
-  UserData?: EmbyUserData;
-}
-
-interface EmbyUserData {
-  IsFavorite?: boolean;
-}
-
-interface EmbyListResponse {
-  Items?: EmbyItem[];
-  TotalRecordCount?: number;
-}
-
-interface EmbyPerson {
-  Id?: string;
-  Name?: string;
-  Role?: string;
-  Type?: string;
-}
+import {
+  DEFAULT_SORT_BY,
+  DEFAULT_SORT_ORDER,
+  EMBY_PAGE_SIZE as pageSize,
+  FAVORITES_LIBRARY_ID as favoritesLibraryId,
+  IMAGE_STYLE_OPTIONS as imageStyleOptions,
+  MEDIA_MARK_OPTIONS as mediaMarkOptions,
+  MEDIA_STATUS_OPTIONS as mediaStatusOptions,
+  MEDIA_TYPE_OPTIONS as mediaTypeOptions,
+  SORT_BY_OPTIONS as sortByOptions,
+  SORT_ORDER_OPTIONS as sortOrderOptions,
+  VIDEO_TYPE_OPTIONS as videoTypeOptions,
+} from './EmbyClient.constants';
+import {
+  cacheEmbyImage,
+  getEmbyLibraries,
+  getEmbyLibraryItems,
+  setEmbyItemFavorite,
+} from './EmbyClient.api';
+import {
+  readEmbyImageStylePreference,
+  readEmbySortPreference,
+  writeEmbyImageStylePreference,
+  writeEmbySortPreference,
+} from './EmbyClient.preferences';
+import {
+  getErrorText,
+  getMediaQualityLabel,
+  getRouteParam,
+  hasBackdropImage,
+  hasPrimaryImage,
+} from './EmbyClient.utils';
+import type {
+  EmbyImageStyle,
+  EmbyItem,
+  EmbyPerson,
+  EmbyPlayerExpose,
+  EmbyRoutePersonInfo,
+} from './EmbyClient.types';
 
 const serverUrl = ref(defaultEmbyServerUrl);
 const accessToken = ref('');
@@ -74,16 +71,14 @@ const currentUserName = ref('');
 
 const libraries = ref<EmbyItem[]>([]);
 const activeLibraryId = ref('');
-// Use a local sentinel so the favorites view can share the existing list and paging state.
-const favoritesLibraryId = '__favorites__';
 const mediaItems = ref<EmbyItem[]>([]);
 const posterMap = ref<Record<string, string>>({});
 const routePosterMap = ref<Record<string, string>>({});
-const routePersonMap = ref<Record<string, { name: string; posterUrl: string }>>({});
+const routePersonMap = ref<Record<string, EmbyRoutePersonInfo>>({});
 const mediaScrollRef = ref<HTMLElement | null>(null);
 // 显式保存列表滚动位置，避免列表隐藏和重新参与布局时由浏览器产生位置偏移。
 let savedMediaScrollTop = 0;
-const embyPlayerRef = ref<{ play: (itemId: string) => Promise<void> } | null>(null);
+const embyPlayerRef = ref<EmbyPlayerExpose | null>(null);
 const favoriteUpdatingIds = ref(new Set<string>());
 const route = useRoute();
 const router = useRouter();
@@ -94,10 +89,7 @@ const pageLoading = ref(false);
 const posterLoading = ref(false);
 const errorMessage = ref('');
 let posterLoadVersion = 0;
-const pageSize = 100;
 const mediaTotalCount = ref(0);
-const savedSortKey = 'emby-client-sort';
-const savedImageStyleKey = 'emby-client-image-style';
 
 const mediaTypeFilter = ref('');
 const mediaStatusFilter = ref('');
@@ -108,63 +100,12 @@ const searchExpanded = ref(false);
 const toolbarSearchInputRef = ref<{ focus: () => void } | null>(null);
 const toolbarSearchRef = ref<HTMLElement | null>(null);
 const productionYearFilter = ref<number>();
-const sortBy = ref('SortName');
-const sortOrder = ref('Ascending');
-const imageStyle = ref<'poster' | 'backdrop'>('poster');
+const sortBy = ref(DEFAULT_SORT_BY);
+const sortOrder = ref(DEFAULT_SORT_ORDER);
+const imageStyle = ref<EmbyImageStyle>('poster');
 const filterPopoverVisible = ref(false);
 const sortPopoverVisible = ref(false);
 const layoutPopoverVisible = ref(false);
-
-const mediaTypeOptions = [
-  { label: '全部类型', value: '' },
-  { label: '电影', value: 'Movie' },
-  { label: '剧集', value: 'Series' },
-  { label: '视频', value: 'Video' },
-];
-
-// 筛选项只使用 Emby Items 接口文档中明确支持的白名单值，避免前端生成无效查询。
-const mediaStatusOptions = [
-  { label: '全部状态', value: '' },
-  { label: '未观看', value: 'IsUnplayed' },
-  { label: '已观看', value: 'IsPlayed' },
-  { label: '继续观看', value: 'IsResumable' },
-];
-
-const mediaMarkOptions = [
-  { label: '全部偏好', value: '' },
-  { label: '收藏', value: 'IsFavorite' },
-  { label: '喜欢', value: 'Likes' },
-  { label: '不喜欢', value: 'Dislikes' },
-];
-
-const videoTypeOptions = [
-  { label: '全部视频', value: '' },
-  { label: '视频文件', value: 'videofile' },
-  { label: 'DVD', value: 'dvd' },
-  { label: '蓝光', value: 'bluray' },
-  { label: 'ISO', value: 'iso' },
-];
-
-// 排序文案对齐 Emby Web 常用名称，减少同义字段造成的选择成本。
-const sortByOptions = [
-  { label: 'IMDb评分', value: 'CommunityRating' },
-  { label: '分辨率', value: 'Height' },
-  { label: '加入日期', value: 'DateCreated' },
-  { label: '发行日期', value: 'PremiereDate' },
-  { label: '播放日期', value: 'DatePlayed' },
-  { label: '播放时长', value: 'Runtime' },
-  { label: '文件名', value: 'SortName' },
-];
-
-const sortOrderOptions = [
-  { label: '升序', value: 'Ascending' },
-  { label: '降序', value: 'Descending' },
-];
-
-const imageStyleOptions = [
-  { label: '海报', value: 'poster' },
-  { label: '背景图', value: 'backdrop' },
-];
 
 const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
 const isEmbyRoute = computed(() => route.path.startsWith('/emby'));
@@ -190,10 +131,6 @@ const filterButtonText = computed(() => {
   ].filter(Boolean);
   return selectedFilters.length > 0 ? selectedFilters.join(' / ') : '全部筛选';
 });
-const getRouteParam = (value: string | string[] | undefined) => {
-  if (Array.isArray(value)) return value[0] || '';
-  return value || '';
-};
 const routeItemId = computed(() => (route.name === 'emby-media' ? getRouteParam(route.params.itemId) : ''));
 const routePersonId = computed(() => (route.name === 'emby-person' ? getRouteParam(route.params.personId) : ''));
 const routePersonInfo = computed(() => routePersonMap.value[routePersonId.value]);
@@ -216,31 +153,11 @@ const backToPreviousRoute = () => {
 // 去掉末尾斜杠，和后端命令保持一致，避免重复拼接路径。
 const normalizedServerUrl = () => normalizeEmbyServerUrl(serverUrl.value);
 
-const hasPrimaryImage = (item: EmbyItem) => Boolean(item.ImageTags?.Primary || item.PrimaryImageTag);
-const hasBackdropImage = (item: EmbyItem) => Boolean(item.BackdropImageTags?.length);
 // 列表图片样式决定当前卡片加载哪一种 Emby 图片资源。
 const currentListImageType = computed(() => (imageStyle.value === 'backdrop' ? 'Backdrop' : 'Primary'));
 const hasCurrentListImage = (item: EmbyItem) => (
   imageStyle.value === 'backdrop' ? hasBackdropImage(item) : hasPrimaryImage(item)
 );
-
-// 画质角标只展示常见的 4K、1080、720，其他分辨率保持列表干净不显示。
-const getMediaQualityLabel = (item: EmbyItem) => {
-  const width = item.Width || 0;
-  const height = item.Height || 0;
-  if (!width && !height) return '';
-
-  // 宽银幕视频常会裁掉上下黑边，优先用宽度兜底识别常见来源规格。
-  if (width >= 3800 || height >= 2000) return '4K';
-  if ((height >= 1000 && height < 1400) || (width >= 1900 && width < 3800 && height < 1400)) return '1080';
-  if ((height >= 700 && height < 1000) || (width >= 1200 && width < 1900 && height < 1000)) return '720';
-  return '';
-};
-
-const getErrorText = (error: unknown) => {
-  if (error instanceof Error) return error.message;
-  return String(error || '未知错误');
-};
 
 // 从本机恢复 Emby token 会话；没有 token 时交给独立登录页处理。
 const restoreSavedSession = () => {
@@ -256,57 +173,35 @@ const restoreSavedSession = () => {
 
 // 排序条件单独保存到本机，下次打开页面时继续沿用上次选择。
 const restoreSavedSort = () => {
-  try {
-    const savedSort = window.localStorage.getItem(savedSortKey);
-    if (!savedSort) return;
+  const parsedSort = readEmbySortPreference();
+  if (!parsedSort) return;
 
-    const parsedSort = JSON.parse(savedSort) as {
-      sortBy?: string;
-      sortOrder?: string;
-    };
-    if (sortByOptions.some((option) => option.value === parsedSort.sortBy)) {
-      sortBy.value = parsedSort.sortBy || sortBy.value;
-    }
-    if (sortOrderOptions.some((option) => option.value === parsedSort.sortOrder)) {
-      sortOrder.value = parsedSort.sortOrder || sortOrder.value;
-    }
-  } catch {
-    window.localStorage.removeItem(savedSortKey);
+  if (sortByOptions.some((option) => option.value === parsedSort.sortBy)) {
+    sortBy.value = parsedSort.sortBy || sortBy.value;
+  }
+  if (sortOrderOptions.some((option) => option.value === parsedSort.sortOrder)) {
+    sortOrder.value = parsedSort.sortOrder || sortOrder.value;
   }
 };
 
 // 媒体图片展示样式单独保存，避免和搜索、年份等临时查询条件混在一起。
 const restoreSavedImageStyle = () => {
-  try {
-    const savedImageStyle = window.localStorage.getItem(savedImageStyleKey);
-    if (imageStyleOptions.some((option) => option.value === savedImageStyle)) {
-      imageStyle.value = savedImageStyle as 'poster' | 'backdrop';
-    }
-  } catch {
-    window.localStorage.removeItem(savedImageStyleKey);
+  const savedImageStyle = readEmbyImageStylePreference();
+  if (imageStyleOptions.some((option) => option.value === savedImageStyle)) {
+    imageStyle.value = savedImageStyle as EmbyImageStyle;
   }
 };
 
 // 只持久化图片展示样式，列表内容仍由当前查询条件决定。
 const saveImageStylePreference = () => {
-  try {
-    window.localStorage.setItem(savedImageStyleKey, imageStyle.value);
-  } catch {
+  if (!writeEmbyImageStylePreference(imageStyle.value)) {
     ElMessage.warning('图片样式保存失败，请检查本机存储权限');
   }
 };
 
 // 只持久化排序字段，避免搜索词、年份等临时筛选条件影响下次进入页面。
 const saveSortPreference = () => {
-  try {
-    window.localStorage.setItem(
-      savedSortKey,
-      JSON.stringify({
-        sortBy: sortBy.value,
-        sortOrder: sortOrder.value,
-      }),
-    );
-  } catch {
+  if (!writeEmbySortPreference({ sortBy: sortBy.value, sortOrder: sortOrder.value })) {
     ElMessage.warning('排序条件保存失败，请检查本机存储权限');
   }
 };
@@ -357,7 +252,7 @@ const loadLibraries = async () => {
   libraryLoading.value = true;
   errorMessage.value = '';
   try {
-    const result = await invoke<EmbyListResponse>('emby_get_libraries', {
+    const result = await getEmbyLibraries({
       serverUrl: normalizedServerUrl(),
       userId: userId.value,
       accessToken: accessToken.value,
@@ -445,7 +340,7 @@ const loadMediaPage = async (reset = false) => {
   errorMessage.value = '';
 
   try {
-    const result = await invoke<EmbyListResponse>('emby_get_library_items', {
+    const result = await getEmbyLibraryItems({
       serverUrl: normalizedServerUrl(),
       userId: userId.value,
       libraryId: isFavoritesView.value ? '' : activeLibraryId.value,
@@ -609,8 +504,8 @@ const resetMediaQuery = async () => {
   videoTypeFilter.value = '';
   searchKeyword.value = '';
   productionYearFilter.value = undefined;
-  sortBy.value = 'SortName';
-  sortOrder.value = 'Ascending';
+  sortBy.value = DEFAULT_SORT_BY;
+  sortOrder.value = DEFAULT_SORT_ORDER;
   saveSortPreference();
   await reloadMediaByQuery();
 };
@@ -644,7 +539,7 @@ const toggleFavorite = async (item: EmbyItem) => {
   const nextFavorite = !item.UserData?.IsFavorite;
   favoriteUpdatingIds.value = new Set(favoriteUpdatingIds.value).add(item.Id);
   try {
-    const userData = await invoke<EmbyUserData>('emby_set_item_favorite', {
+    const userData = await setEmbyItemFavorite({
       serverUrl: normalizedServerUrl(),
       userId: userId.value,
       itemId: item.Id,
@@ -744,7 +639,7 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
       if (version !== posterLoadVersion) return;
       const item = items[index];
       try {
-        const imagePath = await invoke<string>('cache_emby_image', {
+        const imagePath = await cacheEmbyImage({
           serverUrl: normalizedServerUrl(),
           itemId: item.Id,
           accessToken: accessToken.value,
