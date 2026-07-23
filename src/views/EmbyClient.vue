@@ -77,6 +77,8 @@ const posterMap = ref<Record<string, string>>({});
 const routePosterMap = ref<Record<string, string>>({});
 const routePersonMap = ref<Record<string, { name: string; posterUrl: string }>>({});
 const mediaScrollRef = ref<HTMLElement | null>(null);
+// 显式保存列表滚动位置，避免列表隐藏和重新参与布局时由浏览器产生位置偏移。
+let savedMediaScrollTop = 0;
 const embyPlayerRef = ref<{ play: (itemId: string) => Promise<void> } | null>(null);
 const favoriteUpdatingIds = ref(new Set<string>());
 const route = useRoute();
@@ -88,7 +90,7 @@ const pageLoading = ref(false);
 const posterLoading = ref(false);
 const errorMessage = ref('');
 let posterLoadVersion = 0;
-const pageSize = 50;
+const pageSize = 100;
 const mediaTotalCount = ref(0);
 const savedSortKey = 'emby-client-sort';
 const savedImageStyleKey = 'emby-client-image-style';
@@ -581,10 +583,17 @@ const resetMediaQuery = async () => {
   await reloadMediaByQuery();
 };
 
-// 这里只负责切换到独立详情组件，详情数据加载逻辑放在 EmbyMediaDetail.vue。
+const saveMediaScrollPosition = () => {
+  if (mediaScrollRef.value) {
+    savedMediaScrollTop = mediaScrollRef.value.scrollTop;
+  }
+};
+
+// 这里只负责切换到独立详情组件，进入详情前同步记录当前列表滚动位置。
 const openMediaDetail = (item: EmbyItem) => {
   if (!item.Id) return;
 
+  saveMediaScrollPosition();
   routePosterMap.value[item.Id] = posterMap.value[item.Id] || '';
   void router.push({ name: 'emby-media', params: { itemId: item.Id } });
 };
@@ -660,7 +669,11 @@ const openMediaFromDetail = (item: EmbyItem, posterUrl?: string) => {
 
 const handleMediaScroll = () => {
   const el = mediaScrollRef.value;
-  if (!el || errorMessage.value || itemLoading.value || pageLoading.value || !hasMoreMedia.value) {
+  if (!el) return;
+
+  // 每次滚动都更新快照，详情返回时恢复到用户离开列表前的准确位置。
+  savedMediaScrollTop = el.scrollTop;
+  if (errorMessage.value || itemLoading.value || pageLoading.value || !hasMoreMedia.value) {
     return;
   }
 
@@ -719,6 +732,19 @@ const loadPosters = async (sourceItems: EmbyItem[], version: number) => {
 restoreSavedSession();
 restoreSavedSort();
 restoreSavedImageStyle();
+
+watch(isEmbyDetailRoute, async (isDetailRoute, previousIsDetailRoute) => {
+  if (!isDetailRoute && previousIsDetailRoute && route.name === 'emby') {
+    // 等列表重新显示并完成布局后再恢复，避免 flex 布局重算造成滚动位置漂移。
+    const scrollTop = savedMediaScrollTop;
+    await nextTick();
+    window.requestAnimationFrame(() => {
+      if (route.name === 'emby' && mediaScrollRef.value) {
+        mediaScrollRef.value.scrollTop = scrollTop;
+      }
+    });
+  }
+});
 
 watch(
   () => route.fullPath,
@@ -781,7 +807,8 @@ watch(
       </aside>
 
       <main class="emby-main">
-        <template v-if="!routeItemId && !routePersonId">
+        <!-- 列表进入详情时只隐藏不销毁，保留已加载数据、海报节点和滚动位置。 -->
+        <section v-show="!routeItemId && !routePersonId" class="media-list-pane">
           <div class="media-toolbar">
             <div>
               <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
@@ -1086,10 +1113,10 @@ watch(
             <div v-else-if="errorMessage" class="page-status error-page-status">{{ errorMessage }}</div>
             <div v-else-if="!hasMoreMedia && mediaItems.length > 0" class="page-status">已加载全部</div>
           </div>
-        </template>
+        </section>
 
         <EmbyPersonDetail
-          v-else-if="routePersonId"
+          v-if="routePersonId"
           :server-url="normalizedServerUrl()"
           :user-id="userId"
           :access-token="accessToken"
@@ -1101,7 +1128,7 @@ watch(
         />
 
         <EmbyMediaDetail
-          v-else
+          v-else-if="routeItemId"
           :server-url="normalizedServerUrl()"
           :user-id="userId"
           :access-token="accessToken"
@@ -1236,6 +1263,15 @@ watch(
   flex-direction: column;
   overflow: hidden;
   background: #fff;
+}
+
+.media-list-pane {
+  /* 列表作为独立伸缩区保留在 DOM 内，详情页返回时不重新创建滚动容器。 */
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .media-toolbar {
