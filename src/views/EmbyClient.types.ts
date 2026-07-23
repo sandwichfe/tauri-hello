@@ -109,3 +109,17 @@ export interface EmbyRoutePersonInfo {
 export interface EmbyPlayerExpose {
   play: (itemId: string) => Promise<void>;
 }
+
+// 媒体列表滚动事件只向父组件上报分页判断需要的尺寸信息。
+export interface EmbyMediaScrollMetrics {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+// 媒体列表组件向父组件暴露滚动位置保存、恢复和首屏填充检查入口。
+export interface EmbyMediaGridExpose {
+  getScrollTop: () => number;
+  setScrollTop: (scrollTop: number) => void;
+  isViewportFilled: () => boolean;
+}
