@@ -133,6 +133,7 @@ interface EmbyUserData {
   PlaybackPositionTicks?: number;
   PlayedPercentage?: number;
   Played?: boolean;
+  IsFavorite?: boolean;
 }
 
 interface DetailImageRef {
@@ -151,6 +152,8 @@ const personImageMap = ref<Record<string, string>>({});
 const similarPosterMap = ref<Record<string, string>>({});
 const detailScrollRef = ref<HTMLElement | null>(null);
 const embyPlayerRef = ref<{ play: (itemId: string) => Promise<void> } | null>(null);
+// 收藏请求进行中时锁定按钮，避免连续点击产生相互覆盖的状态更新。
+const favoriteUpdating = ref(false);
 
 const detailLoading = ref(false);
 const detailImageLoading = ref(false);
@@ -227,6 +230,32 @@ const openPlayer = () => {
     return;
   }
   void embyPlayerRef.value?.play(detailItem.value?.Id || '');
+};
+
+// 详情页收藏操作复用 Emby 用户偏好接口，并立即同步当前页面的状态。
+const toggleFavorite = async () => {
+  const item = detailItem.value;
+  if (!item?.Id || favoriteUpdating.value) return;
+
+  const nextFavorite = !item.UserData?.IsFavorite;
+  favoriteUpdating.value = true;
+  try {
+    const userData = await invoke<EmbyUserData>('emby_set_item_favorite', {
+      serverUrl: normalizedServerUrl(),
+      userId: props.userId,
+      itemId: item.Id,
+      accessToken: props.accessToken,
+      isFavorite: nextFavorite,
+    });
+    item.UserData = {
+      ...item.UserData,
+      IsFavorite: userData.IsFavorite ?? nextFavorite,
+    };
+  } catch (error) {
+    ElMessage.error(`收藏状态更新失败：${getErrorText(error)}`);
+  } finally {
+    favoriteUpdating.value = false;
+  }
 };
 
 const hasPrimaryImage = (item: EmbyItem) => Boolean(item.ImageTags?.Primary || item.PrimaryImageTag);
@@ -372,6 +401,7 @@ const resetDetailState = () => {
   detailLoading.value = false;
   detailImageLoading.value = false;
   detailErrorMessage.value = '';
+  favoriteUpdating.value = false;
 };
 
 const buildDetailImageRefs = (item: EmbyItemDetail) => {
@@ -687,6 +717,20 @@ onUnmounted(() => {
               >
                 播放
               </el-button>
+              <button
+                :class="['favorite-button', { active: detailItem.UserData?.IsFavorite }]"
+                type="button"
+                :disabled="favoriteUpdating"
+                :aria-label="detailItem.UserData?.IsFavorite ? `取消收藏 ${detailItem.Name}` : `收藏 ${detailItem.Name}`"
+                :aria-pressed="Boolean(detailItem.UserData?.IsFavorite)"
+                :title="detailItem.UserData?.IsFavorite ? '取消收藏' : '收藏'"
+                @click="toggleFavorite"
+              >
+                <!-- 使用与列表页一致的描边心形图标，收藏后填充主题色。 -->
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z" />
+                </svg>
+              </button>
             </div>
             <p v-if="detailItem.Overview" class="detail-overview">{{ detailItem.Overview }}</p>
           </section>
@@ -1048,9 +1092,16 @@ onUnmounted(() => {
   .resume-progress-track span {
     transition: none;
   }
+
+  .favorite-button {
+    transition: none;
+  }
 }
 
 .detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-top: 18px;
 }
 
@@ -1076,6 +1127,58 @@ onUnmounted(() => {
 
 .play-button.is-disabled {
   cursor: not-allowed;
+}
+
+/* 收藏按钮保持与播放按钮一致的 44px 点击区域，并沿用列表页的心形状态反馈。 */
+.favorite-button {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 0;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #606266;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.favorite-button svg {
+  width: 21px;
+  height: 21px;
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.favorite-button:not(:disabled):hover,
+.favorite-button:not(:disabled):focus-visible,
+.favorite-button.active {
+  border-color: #e50914;
+  color: #e50914;
+}
+
+.favorite-button:not(:disabled):hover {
+  background: #fff5f5;
+}
+
+.favorite-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.18);
+}
+
+.favorite-button.active svg {
+  fill: currentColor;
+}
+
+.favorite-button:disabled {
+  cursor: wait;
+  opacity: 0.58;
 }
 
 .detail-overview {
