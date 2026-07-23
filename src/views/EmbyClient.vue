@@ -9,6 +9,7 @@ import {
   MoreFilled,
   Picture,
   Search,
+  Star,
   User,
   VideoCamera,
 } from '@element-plus/icons-vue';
@@ -73,6 +74,8 @@ const currentUserName = ref('');
 
 const libraries = ref<EmbyItem[]>([]);
 const activeLibraryId = ref('');
+// Use a local sentinel so the favorites view can share the existing list and paging state.
+const favoritesLibraryId = '__favorites__';
 const mediaItems = ref<EmbyItem[]>([]);
 const posterMap = ref<Record<string, string>>({});
 const routePosterMap = ref<Record<string, string>>({});
@@ -166,7 +169,9 @@ const imageStyleOptions = [
 const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
 const isEmbyRoute = computed(() => route.path.startsWith('/emby'));
 const isEmbyLoginRoute = computed(() => route.name === 'emby-login');
+const isFavoritesView = computed(() => activeLibraryId.value === favoritesLibraryId);
 const activeLibrary = computed(() => libraries.value.find((item) => item.Id === activeLibraryId.value));
+const activeListTitle = computed(() => (isFavoritesView.value ? '我喜欢的' : activeLibrary.value?.Name || '媒体列表'));
 const hasMoreMedia = computed(() => mediaItems.value.length < mediaTotalCount.value);
 const mediaQueryDisabled = computed(() => itemLoading.value || pageLoading.value || !activeLibraryId.value);
 const mediaTotalText = computed(() => {
@@ -401,6 +406,33 @@ const selectLibrary = async (libraryId: string, navigateToList = true) => {
   await loadMediaPage(true);
 };
 
+// Load the cross-library favorites view through the same list pipeline used by a normal media library.
+const selectFavorites = async (navigateToList = true) => {
+  if (activeLibraryId.value === favoritesLibraryId && mediaItems.value.length > 0) {
+    if (navigateToList && isEmbyDetailRoute.value) {
+      await router.push({ name: 'emby' });
+    }
+    return;
+  }
+
+  if (navigateToList && isEmbyDetailRoute.value) {
+    await router.push({ name: 'emby' });
+  }
+
+  activeLibraryId.value = favoritesLibraryId;
+  // The favorites source already applies IsFavorite server-side, so clear the duplicate UI filter.
+  mediaMarkFilter.value = '';
+  resetMediaState();
+  resetDetailState();
+  errorMessage.value = '';
+  posterLoadVersion += 1;
+  await nextTick();
+  if (mediaScrollRef.value) {
+    mediaScrollRef.value.scrollTop = 0;
+  }
+  await loadMediaPage(true);
+};
+
 const loadMediaPage = async (reset = false) => {
   if (!activeLibraryId.value || pageLoading.value || (!reset && !hasMoreMedia.value)) {
     return;
@@ -416,8 +448,9 @@ const loadMediaPage = async (reset = false) => {
     const result = await invoke<EmbyListResponse>('emby_get_library_items', {
       serverUrl: normalizedServerUrl(),
       userId: userId.value,
-      libraryId: activeLibraryId.value,
+      libraryId: isFavoritesView.value ? '' : activeLibraryId.value,
       accessToken: accessToken.value,
+      favoriteOnly: isFavoritesView.value,
       startIndex,
       limit: pageSize,
       itemType: mediaTypeFilter.value,
@@ -622,6 +655,12 @@ const toggleFavorite = async (item: EmbyItem) => {
       ...item.UserData,
       IsFavorite: userData.IsFavorite ?? nextFavorite,
     };
+    if (!nextFavorite && isFavoritesView.value) {
+      // Keep the favorites list truthful immediately after the user removes an item.
+      mediaItems.value = mediaItems.value.filter((mediaItem) => mediaItem.Id !== item.Id);
+      mediaTotalCount.value = Math.max(0, mediaTotalCount.value - 1);
+      delete posterMap.value[item.Id];
+    }
   } catch (error) {
     ElMessage.error(`收藏状态更新失败：${getErrorText(error)}`);
   } finally {
@@ -799,13 +838,23 @@ watch(
             <span v-if="typeof library.ChildCount === 'number'" class="library-count">{{ library.ChildCount }}</span>
           </button>
         </template>
+        <!-- Favorites stays at the bottom of the media-library navigation and queries all visible libraries. -->
+        <button
+          :class="['library-button', { active: isFavoritesView }]"
+          type="button"
+          :disabled="libraryLoading"
+          @click="selectFavorites()"
+        >
+          <el-icon><Star /></el-icon>
+          <span class="library-name">我喜欢的</span>
+        </button>
       </aside>
 
       <main class="emby-main">
         <!-- 列表进入详情时只隐藏不销毁，保留已加载数据、海报节点和滚动位置。 -->
         <section v-show="!routeItemId && !routePersonId" class="media-list-pane">
           <div class="media-toolbar">
-            <h2>{{ activeLibrary?.Name || '媒体列表' }}</h2>
+            <h2>{{ activeListTitle }}</h2>
             <!-- 顶部右侧只保留搜索和当前用户两个主要入口。 -->
             <div class="toolbar-actions">
               <div ref="toolbarSearchRef" class="toolbar-search">
@@ -1252,6 +1301,12 @@ watch(
 .library-button.active {
   background: #e8f2ff;
   color: #1677ff;
+}
+
+.library-button:disabled {
+  color: #c0c4cc;
+  cursor: not-allowed;
+  background: transparent;
 }
 
 .library-button .el-icon {

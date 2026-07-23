@@ -83,6 +83,7 @@ pub async fn emby_get_library_items(
     user_id: String,
     library_id: String,
     access_token: String,
+    favorite_only: bool,
     start_index: i64,
     limit: i64,
     item_type: Option<String>,
@@ -120,6 +121,18 @@ pub async fn emby_get_library_items(
         })
         .collect::<Vec<_>>()
         .join(",");
+    // Favorites are queried across all visible libraries and combined with any additional UI filters.
+    let safe_filters = if favorite_only
+        && !safe_filters.split(',').any(|filter| filter == "IsFavorite")
+    {
+        if safe_filters.is_empty() {
+            "IsFavorite".to_string()
+        } else {
+            format!("IsFavorite,{}", safe_filters)
+        }
+    } else {
+        safe_filters
+    };
     let safe_video_type = match video_type.as_deref() {
         Some("videofile") => Some("videofile"),
         Some("dvd") => Some("dvd"),
@@ -147,7 +160,6 @@ pub async fn emby_get_library_items(
     let trimmed_search_term = search_term.unwrap_or_default().trim().to_string();
     let safe_production_year = production_year.filter(|year| (1900..=2100).contains(year));
     let mut query = vec![
-        ("ParentId", library_id),
         ("Recursive", "true".to_string()),
         ("IncludeItemTypes", include_item_types.to_string()),
         (
@@ -164,6 +176,11 @@ pub async fn emby_get_library_items(
         ("StartIndex", safe_start_index),
         ("Limit", safe_limit),
     ];
+
+    // Omitting ParentId follows GET /Users/{UserId}/Items and returns favorites from every library.
+    if !favorite_only {
+        query.push(("ParentId", library_id));
+    }
 
     if !trimmed_search_term.is_empty() {
         query.push(("SearchTerm", trimmed_search_term));
