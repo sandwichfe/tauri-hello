@@ -21,6 +21,7 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue';
 import EmbyPlayer from '../components/EmbyPlayer.vue';
+import ImagePreview from '../components/ImagePreview.vue';
 import {
   buildDetailImageRefs,
   formatDateTime,
@@ -68,6 +69,9 @@ const detailImageMap = ref<Record<string, string>>({});
 const chapterImageMap = ref<Record<string, string>>({});
 const personImageMap = ref<Record<string, string>>({});
 const similarPosterMap = ref<Record<string, string>>({});
+// 艺术图预览复用全局图片查看器，并记录用户点击图片在已加载列表中的位置。
+const showArtworkPreview = ref(false);
+const artworkPreviewIndex = ref(0);
 const detailScrollRef = ref<HTMLElement | null>(null);
 const embyPlayerRef = ref<{ play: (itemId: string, startPositionTicks?: number) => Promise<void>; close: () => void } | null>(null);
 // 收藏请求进行中时锁定按钮，避免连续点击产生相互覆盖的状态更新。
@@ -122,6 +126,14 @@ const detailPrimaryPoster = computed(() => {
 });
 // 影片图片与艺术图列表只展示 Emby 返回的艺术图片，海报仍保留给详情顶部使用。
 const artworkImageRefs = computed(() => detailImageRefs.value.filter((image) => image.type !== 'Primary'));
+// 预览列表排除尚未加载或加载失败的图片，切换时不会出现空白页。
+const loadedArtworkImages = computed(() =>
+  artworkImageRefs.value.filter((image) => Boolean(detailImageMap.value[image.key])),
+);
+const artworkPreviewUrls = computed(() =>
+  loadedArtworkImages.value.map((image) => detailImageMap.value[image.key]),
+);
+const artworkPreviewNames = computed(() => loadedArtworkImages.value.map((image) => image.label));
 // 只把普通章节展示为可点击入口，避免将片头、片尾标记误当成章节。
 const chapters = computed(() =>
   (detailItem.value?.Chapters || []).filter(
@@ -177,6 +189,17 @@ const getChapterImageKey = (chapter: EmbyChapter, index: number) =>
 // 旧版服务端可能不返回章节名称，统一提供稳定的中文回退文案。
 const getChapterName = (chapter: EmbyChapter, index: number) => chapter.Name || `章节 ${index + 1}`;
 
+// 点击艺术图时从对应位置打开预览；拖拽横向列表结束时不误触发查看。
+const openArtworkPreview = (image: DetailImageRef) => {
+  if (preventHorizontalItemClick || !detailImageMap.value[image.key]) return;
+
+  const imageIndex = loadedArtworkImages.value.findIndex((loadedImage) => loadedImage.key === image.key);
+  if (imageIndex < 0) return;
+
+  artworkPreviewIndex.value = imageIndex;
+  showArtworkPreview.value = true;
+};
+
 // 详情页收藏操作复用 Emby 用户偏好接口，并立即同步当前页面的状态。
 const toggleFavorite = async () => {
   const item = detailItem.value;
@@ -216,6 +239,9 @@ const resetDetailState = () => {
   chapterImageLoading.value = false;
   detailErrorMessage.value = '';
   favoriteUpdating.value = false;
+  // 切换媒体时同步关闭旧图片的预览，避免继续显示上一条目的艺术图。
+  showArtworkPreview.value = false;
+  artworkPreviewIndex.value = 0;
 };
 
 const cacheEmbyImage = async (itemId: string, imageType = 'Primary', imageIndex = 0, maxWidth = 520) => {
@@ -636,11 +662,19 @@ onUnmounted(() => {
             @mouseup="stopHorizontalDrag"
             @mouseleave="stopHorizontalDrag"
           >
-            <div v-for="image in artworkImageRefs" :key="image.key" class="artwork-card">
+            <button
+              v-for="image in artworkImageRefs"
+              :key="image.key"
+              class="artwork-card"
+              type="button"
+              :disabled="!detailImageMap[image.key]"
+              :aria-label="`查看大图：${image.label}`"
+              @click="openArtworkPreview(image)"
+            >
               <img v-if="detailImageMap[image.key]" :src="detailImageMap[image.key]" :alt="image.label" loading="lazy" />
               <div v-else class="poster-placeholder"><el-icon><Picture /></el-icon></div>
               <span>{{ image.label }}</span>
-            </div>
+            </button>
           </div>
           <el-button
             :icon="ArrowRight"
@@ -786,6 +820,13 @@ onUnmounted(() => {
     </div>
 
     <EmbyPlayer ref="embyPlayerRef" @progress-update="updatePlaybackPosition" />
+    <!-- 图片查看器内置缩放、上一张/下一张、键盘切换和关闭交互。 -->
+    <ImagePreview
+      v-model:visible="showArtworkPreview"
+      :image-urls="artworkPreviewUrls"
+      :image-names="artworkPreviewNames"
+      :initial-index="artworkPreviewIndex"
+    />
   </div>
 </template>
 
