@@ -25,6 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'back'): void;
   (event: 'open-media', item: EmbyItem, posterUrl?: string): void;
+  (event: 'favorite-change', isFavorite: boolean): void;
 }>();
 
 interface EmbyItem {
@@ -314,10 +315,13 @@ const toggleFavorite = async () => {
       accessToken: props.accessToken,
       isFavorite: nextFavorite,
     });
+    const isFavorite = userData.IsFavorite ?? nextFavorite;
     person.UserData = {
       ...person.UserData,
-      IsFavorite: userData.IsFavorite ?? nextFavorite,
+      IsFavorite: isFavorite,
     };
+    // 人物详情将服务端最终收藏状态上报，供外层侧边栏同步收藏总数。
+    emit('favorite-change', isFavorite);
   } catch (error) {
     ElMessage.error(`收藏状态更新失败：${getErrorText(error)}`);
   } finally {

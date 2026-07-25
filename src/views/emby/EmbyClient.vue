@@ -80,6 +80,12 @@ const posterLoading = ref(false);
 const errorMessage = ref('');
 let posterLoadVersion = 0;
 const mediaTotalCount = ref(0);
+const sidebarLibraryCounts = ref<Record<string, number | null>>({});
+const favoriteMovieCount = ref<number | null>();
+const favoritePeopleCount = ref<number | null>();
+let sidebarLibraryCountVersion = 0;
+let favoriteMovieCountVersion = 0;
+let favoritePeopleCountVersion = 0;
 
 const mediaTypeFilter = ref('');
 const mediaStatusFilter = ref('');
@@ -211,6 +217,12 @@ const handleLogout = () => {
   currentUserName.value = '';
   libraries.value = [];
   activeLibraryId.value = '';
+  sidebarLibraryCountVersion += 1;
+  favoriteMovieCountVersion += 1;
+  favoritePeopleCountVersion += 1;
+  sidebarLibraryCounts.value = {};
+  favoriteMovieCount.value = undefined;
+  favoritePeopleCount.value = undefined;
   resetMediaState();
   resetDetailState();
   errorMessage.value = '';
@@ -232,6 +244,90 @@ const resetDetailState = () => {
   routePersonMap.value = {};
 };
 
+// 侧边栏只需要总数，限制返回一条数据以减少每次统计请求的响应体积。
+const getSidebarMediaCount = async (libraryId: string, favoriteOnly: boolean, itemType: string) => {
+  const result = await getEmbyLibraryItems({
+    serverUrl: normalizedServerUrl(),
+    userId: userId.value,
+    libraryId,
+    accessToken: accessToken.value,
+    favoriteOnly,
+    startIndex: 0,
+    limit: 1,
+    itemType,
+    itemFilters: '',
+    videoType: '',
+    searchTerm: '',
+    productionYear: undefined,
+    sortBy: DEFAULT_SORT_BY,
+    sortOrder: DEFAULT_SORT_ORDER,
+  });
+  return result.TotalRecordCount ?? result.Items?.length ?? 0;
+};
+
+// 各项数量并行加载；单项失败仅显示不可用占位，不阻塞媒体库和其它数量。
+const loadSidebarCounts = (sourceLibraries: EmbyItem[]) => {
+  const libraryVersion = ++sidebarLibraryCountVersion;
+  const movieVersion = ++favoriteMovieCountVersion;
+  const peopleVersion = ++favoritePeopleCountVersion;
+  sidebarLibraryCounts.value = {};
+  favoriteMovieCount.value = undefined;
+  favoritePeopleCount.value = undefined;
+
+  sourceLibraries.forEach((library) => {
+    void getSidebarMediaCount(library.Id, false, '')
+      .then((count) => {
+        if (libraryVersion !== sidebarLibraryCountVersion) return;
+        sidebarLibraryCounts.value = {
+          ...sidebarLibraryCounts.value,
+          [library.Id]: count,
+        };
+      })
+      .catch(() => {
+        if (libraryVersion !== sidebarLibraryCountVersion) return;
+        sidebarLibraryCounts.value = {
+          ...sidebarLibraryCounts.value,
+          [library.Id]: null,
+        };
+      });
+  });
+
+  void getSidebarMediaCount('', true, '')
+    .then((count) => {
+      if (movieVersion === favoriteMovieCountVersion) favoriteMovieCount.value = count;
+    })
+    .catch(() => {
+      if (movieVersion === favoriteMovieCountVersion) favoriteMovieCount.value = null;
+    });
+
+  void getSidebarMediaCount('', true, 'Person')
+    .then((count) => {
+      if (peopleVersion === favoritePeopleCountVersion) favoritePeopleCount.value = count;
+    })
+    .catch(() => {
+      if (peopleVersion === favoritePeopleCountVersion) favoritePeopleCount.value = null;
+    });
+};
+
+// 收藏演员页返回更即时的总数，并使进行中的旧统计请求失效。
+const updateFavoritePeopleCount = (count: number) => {
+  favoritePeopleCountVersion += 1;
+  favoritePeopleCount.value = count;
+};
+
+// 详情页只上报收藏后的状态，父页面据此维护侧边栏的全局收藏数量。
+const updateFavoriteMovieState = (isFavorite: boolean) => {
+  if (typeof favoriteMovieCount.value !== 'number') return;
+  favoriteMovieCountVersion += 1;
+  favoriteMovieCount.value = Math.max(0, favoriteMovieCount.value + (isFavorite ? 1 : -1));
+};
+
+const updateFavoritePeopleState = (isFavorite: boolean) => {
+  if (typeof favoritePeopleCount.value !== 'number') return;
+  favoritePeopleCountVersion += 1;
+  favoritePeopleCount.value = Math.max(0, favoritePeopleCount.value + (isFavorite ? 1 : -1));
+};
+
 const loadLibraries = async () => {
   if (!isLoggedIn.value) return;
 
@@ -244,6 +340,7 @@ const loadLibraries = async () => {
       accessToken: accessToken.value,
     });
     libraries.value = result.Items || [];
+    loadSidebarCounts(libraries.value);
 
     if (libraries.value.length > 0) {
       await selectLibrary(libraries.value[0].Id, false);
@@ -497,6 +594,8 @@ const toggleFavorite = async (item: EmbyItem) => {
       ...item.UserData,
       IsFavorite: userData.IsFavorite ?? nextFavorite,
     };
+    // 收藏影片总数不受当前媒体库和筛选条件影响，操作成功后按实际状态即时修正。
+    updateFavoriteMovieState(item.UserData.IsFavorite ?? nextFavorite);
     if (!nextFavorite && isFavoritesView.value) {
       // 取消收藏后立即移除影片，让当前列表与服务端状态保持一致。
       mediaItems.value = mediaItems.value.filter((mediaItem) => mediaItem.Id !== item.Id);
@@ -680,6 +779,9 @@ watch(
     <div v-else-if="isLoggedIn" class="emby-layout">
       <EmbySidebar
         :libraries="libraries"
+        :library-counts="sidebarLibraryCounts"
+        :favorite-movie-count="favoriteMovieCount"
+        :favorite-people-count="favoritePeopleCount"
         :active-library-id="isFavoritePeopleContext ? '' : activeLibraryId"
         :favorite-movies-active="isFavoritesView && !isFavoritePeopleContext"
         :favorite-people-active="isFavoritePeopleContext"
@@ -744,6 +846,7 @@ watch(
           :user-id="userId"
           :access-token="accessToken"
           @open-person="openFavoritePersonDetail"
+          @total-count-change="updateFavoritePeopleCount"
         />
 
         <EmbyPersonDetail
@@ -756,6 +859,7 @@ watch(
           :person-poster-url="routePersonInfo?.posterUrl || ''"
           @back="closePersonDetail"
           @open-media="openMediaFromPerson"
+          @favorite-change="updateFavoritePeopleState"
         />
 
         <EmbyMediaDetail
@@ -768,6 +872,7 @@ watch(
           @back="closeMediaDetail"
           @person-click="openPersonDetail"
           @media-click="openMediaFromDetail"
+          @favorite-change="updateFavoriteMovieState"
         />
       </main>
     </div>

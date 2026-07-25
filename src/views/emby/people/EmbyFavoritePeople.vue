@@ -17,6 +17,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'open-person', person: EmbyPerson, posterUrl?: string): void;
+  (event: 'total-count-change', count: number): void;
 }>();
 
 const people = ref<EmbyItem[]>([]);
@@ -97,6 +98,8 @@ const loadPeoplePage = async (reset = false) => {
       ? startIndex
       : result.TotalRecordCount ?? (startIndex + nextPeople.length);
     people.value = reset ? nextPeople : [...people.value, ...nextPeople];
+    // 首次加载和服务端修正总数时同步侧边栏，保持两个位置展示一致。
+    emit('total-count-change', totalCount.value);
     void loadPortraits(nextPeople, version);
   } catch (error) {
     if (version === loadVersion) {
@@ -156,6 +159,7 @@ const toggleFavorite = async (person: EmbyItem) => {
     if (!nextFavorite) {
       people.value = people.value.filter((item) => item.Id !== person.Id);
       totalCount.value = Math.max(0, totalCount.value - 1);
+      emit('total-count-change', totalCount.value);
       delete portraitMap.value[person.Id];
       await nextTick();
       loadNextPageIfNeeded();

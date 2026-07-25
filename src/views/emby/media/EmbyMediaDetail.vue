@@ -59,6 +59,7 @@ const emit = defineEmits<{
   (event: 'back'): void;
   (event: 'person-click', person: EmbyPerson, posterUrl?: string): void;
   (event: 'media-click', item: EmbyItem, posterUrl?: string): void;
+  (event: 'favorite-change', isFavorite: boolean): void;
 }>();
 
 const activePosterUrl = ref('');
@@ -215,10 +216,13 @@ const toggleFavorite = async () => {
       accessToken: props.accessToken,
       isFavorite: nextFavorite,
     });
+    const isFavorite = userData.IsFavorite ?? nextFavorite;
     item.UserData = {
       ...item.UserData,
-      IsFavorite: userData.IsFavorite ?? nextFavorite,
+      IsFavorite: isFavorite,
     };
+    // 详情页将服务端最终收藏状态上报，供外层侧边栏同步收藏总数。
+    emit('favorite-change', isFavorite);
   } catch (error) {
     ElMessage.error(`收藏状态更新失败：${getErrorText(error)}`);
   } finally {

@@ -2,8 +2,13 @@
 import { Folder, User, VideoCamera } from '@element-plus/icons-vue';
 import type { EmbyItem } from '../shared/EmbyClient.types';
 
-defineProps<{
+type SidebarCount = number | null | undefined;
+
+const props = defineProps<{
   libraries: EmbyItem[];
+  libraryCounts: Record<string, number | null>;
+  favoriteMovieCount?: number | null;
+  favoritePeopleCount?: number | null;
   activeLibraryId: string;
   favoriteMoviesActive: boolean;
   favoritePeopleActive: boolean;
@@ -15,6 +20,22 @@ const emit = defineEmits<{
   (event: 'select-favorite-movies'): void;
   (event: 'select-favorite-people'): void;
 }>();
+
+// 数量尚未返回和请求失败使用不同占位，避免用户把失败状态误认为仍在加载。
+const formatCount = (count: SidebarCount) => {
+  if (count === undefined) return '...';
+  if (count === null) return '--';
+  return String(count);
+};
+
+// Views 接口若已携带 ChildCount 则先展示，独立统计返回后再替换为递归媒体总数。
+const getLibraryCount = (library: EmbyItem) => {
+  const count = props.libraryCounts[library.Id];
+  if (count === undefined && typeof library.ChildCount === 'number') {
+    return library.ChildCount;
+  }
+  return count;
+};
 </script>
 
 <template>
@@ -35,7 +56,7 @@ const emit = defineEmits<{
       >
         <el-icon><Folder /></el-icon>
         <span class="library-name">{{ library.Name }}</span>
-        <span v-if="typeof library.ChildCount === 'number'" class="library-count">{{ library.ChildCount }}</span>
+        <span class="library-count">{{ formatCount(getLibraryCount(library)) }}</span>
       </button>
     </template>
 
@@ -50,6 +71,7 @@ const emit = defineEmits<{
       >
         <el-icon><VideoCamera /></el-icon>
         <span class="library-name">影片</span>
+        <span class="library-count">{{ formatCount(favoriteMovieCount) }}</span>
       </button>
       <button
         :class="['library-button', { active: favoritePeopleActive }]"
@@ -59,6 +81,7 @@ const emit = defineEmits<{
       >
         <el-icon><User /></el-icon>
         <span class="library-name">演员</span>
+        <span class="library-count">{{ formatCount(favoritePeopleCount) }}</span>
       </button>
     </div>
   </aside>
