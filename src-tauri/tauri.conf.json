@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "sandwich-littletool",
+  "productName": "sandwich-emby",
   "version": "0.1.0",
   "identifier": "y",
   "build": {
@@ -14,7 +14,7 @@
       {
         "label": "main",  
         "url": "index.html",
-        "title": "sandwich-little-tool",
+        "title": "sandwich-emby",
         "width": 1050,
         "height": 700,
         "visible": false,
@@ -51,7 +51,6 @@
       "icons/icon.ico"
     ],
     "resources": [
-      "resources/ffmpeg/*"
     ]
   }
 }
