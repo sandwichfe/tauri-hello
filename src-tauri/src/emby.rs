@@ -272,13 +272,14 @@ pub async fn emby_get_item_detail(
         "CommunityRating",
         "OfficialRating",
         "RunTimeTicks",
+        "Chapters",
         "PrimaryImageAspectRatio",
         "BackdropImageTags",
         "ScreenshotImageTags",
     ]
     .join(",");
 
-    // 详情页需要一次拿齐元数据、演职人员、媒体流和图片标签，避免前端反复拼接口。
+    // 详情页需要一次拿齐元数据、章节、演职人员、媒体流和图片标签，避免前端反复拼接口。
     let response = client
         .get(url)
         .header("X-Emby-Token", access_token)
@@ -425,6 +426,7 @@ pub async fn cache_emby_image(
     let safe_image_type = match image_type.as_deref() {
         Some("Backdrop") => "Backdrop",
         Some("Screenshot") => "Screenshot",
+        Some("Chapter") => "Chapter",
         Some("Art") => "Art",
         Some("Thumb") => "Thumb",
         Some("Logo") => "Logo",
@@ -443,7 +445,7 @@ pub async fn cache_emby_image(
         )
     };
 
-    // 海报先缓存到应用缓存目录，再交给 Tauri asset 协议展示，避免 CSP 拦截远程图片。
+    // Emby 图片先缓存到应用缓存目录，再交给 Tauri asset 协议展示，避免 CSP 拦截远程图片。
     let response = client
         .get(url)
         .header("X-Emby-Token", access_token)

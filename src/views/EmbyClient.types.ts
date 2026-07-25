@@ -105,9 +105,9 @@ export interface EmbyRoutePersonInfo {
   posterUrl: string;
 }
 
-// 播放器组件只向客户端页面暴露播放入口。
+// 播放器允许详情页传入章节起播位置，列表页不传时仍按服务端进度续播。
 export interface EmbyPlayerExpose {
-  play: (itemId: string) => Promise<void>;
+  play: (itemId: string, startPositionTicks?: number) => Promise<void>;
 }
 
 // 媒体列表滚动事件只向父组件上报分页判断需要的尺寸信息。

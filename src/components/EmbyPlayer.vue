@@ -195,9 +195,11 @@ const stopPlaybackReporting = (played = false) => {
   });
 };
 
-const resetPlaybackTracking = (item: EmbyPlaybackItem) => {
+const resetPlaybackTracking = (item: EmbyPlaybackItem, startPositionTicks?: number) => {
   playSessionId = createPlaySessionId();
-  resumePositionTicks = item.UserData?.Played ? 0 : Math.max(0, item.UserData?.PlaybackPositionTicks || 0);
+  // 章节点击传入的位置优先于服务端续播记录；普通播放仍保持原有续播行为。
+  const savedPositionTicks = item.UserData?.Played ? 0 : Math.max(0, item.UserData?.PlaybackPositionTicks || 0);
+  resumePositionTicks = startPositionTicks === undefined ? savedPositionTicks : Math.max(0, startPositionTicks);
   resumePositionApplied = false;
   playbackStarted = false;
   playbackStopped = false;
@@ -553,8 +555,8 @@ const getErrorText = (error: unknown) => {
   return String(error || '未知错误');
 };
 
-// 对外只暴露媒体 ID；鉴权和播放所需元数据统一由播放器内部恢复和查询。
-const play = async (itemId: string) => {
+// 对外暴露媒体 ID 和可选起播位置；鉴权和播放元数据仍由播放器内部恢复和查询。
+const play = async (itemId: string, startPositionTicks?: number) => {
   const targetItemId = itemId.trim();
   if (!targetItemId) {
     ElMessage.warning('缺少要播放的媒体 ID');
@@ -570,6 +572,10 @@ const play = async (itemId: string) => {
   const currentVersion = playLoadVersion + 1;
   playLoadVersion = currentVersion;
   const serverUrl = normalizeEmbyServerUrl(savedSession.serverUrl).replace(/\/emby$/i, '');
+  // 防止异常章节数据把播放器定位到无效的负数或非有限值。
+  const requestedStartTicks = Number.isFinite(startPositionTicks)
+    ? Math.max(0, Math.round(startPositionTicks || 0))
+    : undefined;
   posterUrl.value = '';
 
   try {
@@ -596,7 +602,7 @@ const play = async (itemId: string) => {
     destroyPlayer();
     authSession.value = savedSession;
     playbackItem.value = item;
-    resetPlaybackTracking(item);
+    resetPlaybackTracking(item, requestedStartTicks);
     await loadPosterUrl(item, savedSession, currentVersion);
     if (currentVersion !== playLoadVersion) return;
 

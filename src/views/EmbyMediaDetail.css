@@ -396,6 +396,7 @@
 }
 
 .artwork-card,
+.chapter-card,
 .cast-card,
 .similar-card,
 .info-block,
@@ -403,6 +404,136 @@
   border-radius: 8px;
   background: #fff;
   border: 1px solid #ebeef5;
+}
+
+/* 章节卡片固定 16:9 画面和文本高度，异步图片加载时不会推动后续布局。 */
+.chapter-card {
+  flex: 0 0 min(300px, 78vw);
+  width: min(300px, 78vw);
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  color: inherit;
+  text-align: center;
+  font: inherit;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.chapter-card:hover:not(:disabled),
+.chapter-card:focus-visible {
+  border-color: #409eff;
+  box-shadow: 0 6px 18px rgba(64, 158, 255, 0.16);
+}
+
+.chapter-card:focus-visible {
+  outline: 2px solid #409eff;
+  outline-offset: 3px;
+}
+
+.chapter-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.chapter-thumbnail {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #eef2f7;
+}
+
+/* 图片悬浮时增加轻微暗层，让播放按钮在明暗不同的章节图上都清晰可见。 */
+.chapter-thumbnail::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0);
+  transition: background-color 0.18s ease;
+}
+
+.chapter-card:hover:not(:disabled) .chapter-thumbnail::after,
+.chapter-card:focus-visible .chapter-thumbnail::after {
+  background: rgba(15, 23, 42, 0.14);
+}
+
+.chapter-thumbnail img,
+.chapter-thumbnail .poster-placeholder {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  object-fit: cover;
+}
+
+/* 播放图标默认隐藏，仅在卡片悬浮或键盘聚焦时显示。 */
+.chapter-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(15, 23, 42, 0.7);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, calc(-50% + 4px));
+  backdrop-filter: blur(8px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.chapter-play .el-icon {
+  margin-left: 2px;
+  font-size: 27px;
+}
+
+.chapter-card:hover:not(:disabled) .chapter-play,
+.chapter-card:focus-visible .chapter-play {
+  opacity: 1;
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 章节浮层声明在原有动效规则之后，因此在这里单独关闭其过渡。 */
+  .chapter-thumbnail::after,
+  .chapter-play {
+    transition: none;
+  }
+}
+
+.chapter-card strong,
+.chapter-time {
+  display: block;
+  overflow: hidden;
+  padding-right: 10px;
+  padding-left: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chapter-card strong {
+  margin-top: 8px;
+  color: #303133;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.chapter-time {
+  min-height: 18px;
+  padding-bottom: 8px;
+  color: #909399;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .artwork-card {

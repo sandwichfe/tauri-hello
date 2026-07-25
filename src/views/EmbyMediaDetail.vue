@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
+  CaretRight,
   Clock,
   CollectionTag,
   Document,
@@ -36,6 +37,7 @@ import {
 } from './EmbyMediaDetail.utils';
 import type {
   DetailImageRef,
+  EmbyChapter,
   EmbyItem,
   EmbyItemDetail,
   EmbyListResponse,
@@ -63,18 +65,20 @@ const detailItem = ref<EmbyItemDetail | null>(null);
 const similarItems = ref<EmbyItem[]>([]);
 const detailImageRefs = ref<DetailImageRef[]>([]);
 const detailImageMap = ref<Record<string, string>>({});
+const chapterImageMap = ref<Record<string, string>>({});
 const personImageMap = ref<Record<string, string>>({});
 const similarPosterMap = ref<Record<string, string>>({});
 const detailScrollRef = ref<HTMLElement | null>(null);
-const embyPlayerRef = ref<{ play: (itemId: string) => Promise<void> } | null>(null);
+const embyPlayerRef = ref<{ play: (itemId: string, startPositionTicks?: number) => Promise<void>; close: () => void } | null>(null);
 // 收藏请求进行中时锁定按钮，避免连续点击产生相互覆盖的状态更新。
 const favoriteUpdating = ref(false);
 
 const detailLoading = ref(false);
 const detailImageLoading = ref(false);
+const chapterImageLoading = ref(false);
 const detailErrorMessage = ref('');
 let detailLoadVersion = 0;
-let preventSimilarClick = false;
+let preventHorizontalItemClick = false;
 
 const horizontalDragState = {
   target: null as HTMLElement | null,
@@ -118,6 +122,12 @@ const detailPrimaryPoster = computed(() => {
 });
 // 影片图片与艺术图列表只展示 Emby 返回的艺术图片，海报仍保留给详情顶部使用。
 const artworkImageRefs = computed(() => detailImageRefs.value.filter((image) => image.type !== 'Primary'));
+// 只把普通章节展示为可点击入口，避免将片头、片尾标记误当成章节。
+const chapters = computed(() =>
+  (detailItem.value?.Chapters || []).filter(
+    (chapter) => (!chapter.MarkerType || chapter.MarkerType === 'Chapter') && Number.isFinite(chapter.StartPositionTicks),
+  ),
+);
 const creditPeople = computed(() => {
   const people = detailItem.value?.People || [];
   // 详情页演职人员只展示当前需求关心的演员和导演，避免其它幕后类型挤占横向列表。
@@ -151,6 +161,22 @@ const openPlayer = () => {
   void embyPlayerRef.value?.play(detailItem.value?.Id || '');
 };
 
+// 章节卡片复用播放器，并用 Swagger 返回的 StartPositionTicks 覆盖默认续播位置。
+const openChapter = (chapter: EmbyChapter) => {
+  if (preventHorizontalItemClick) return;
+  if (!canPlayDetail.value) {
+    ElMessage.warning('当前条目没有可播放的媒体源');
+    return;
+  }
+  void embyPlayerRef.value?.play(detailItem.value?.Id || '', Math.max(0, chapter.StartPositionTicks || 0));
+};
+
+// 章节图片键同时包含索引和标签，避免服务端更新章节图后复用旧页面状态。
+const getChapterImageKey = (chapter: EmbyChapter, index: number) =>
+  `${chapter.ChapterIndex ?? index}-${chapter.ImageTag || 'no-image'}`;
+// 旧版服务端可能不返回章节名称，统一提供稳定的中文回退文案。
+const getChapterName = (chapter: EmbyChapter, index: number) => chapter.Name || `章节 ${index + 1}`;
+
 // 详情页收藏操作复用 Emby 用户偏好接口，并立即同步当前页面的状态。
 const toggleFavorite = async () => {
   const item = detailItem.value;
@@ -182,10 +208,12 @@ const resetDetailState = () => {
   similarItems.value = [];
   detailImageRefs.value = [];
   detailImageMap.value = {};
+  chapterImageMap.value = {};
   personImageMap.value = {};
   similarPosterMap.value = {};
   detailLoading.value = false;
   detailImageLoading.value = false;
+  chapterImageLoading.value = false;
   detailErrorMessage.value = '';
   favoriteUpdating.value = false;
 };
@@ -222,6 +250,37 @@ const loadDetailImages = async (item: EmbyItemDetail, version: number) => {
   );
   if (version === detailLoadVersion) {
     detailImageLoading.value = false;
+  }
+};
+
+const loadChapterImages = async (item: EmbyItemDetail, version: number) => {
+  // ChapterIndex 对应 Emby 图片接口中的 Index；没有图片标签的章节保留占位图。
+  const chaptersWithImages = (item.Chapters || [])
+    .filter(
+      (chapter) =>
+        (!chapter.MarkerType || chapter.MarkerType === 'Chapter') &&
+        Number.isFinite(chapter.StartPositionTicks),
+    )
+    .map((chapter, index) => ({ chapter, index }))
+    .filter(({ chapter }) => chapter.ImageTag);
+  if (chaptersWithImages.length === 0) return;
+
+  chapterImageLoading.value = true;
+  await Promise.all(
+    chaptersWithImages.map(async ({ chapter, index }) => {
+      try {
+        const imageIndex = chapter.ChapterIndex ?? index;
+        const imageUrl = await cacheEmbyImage(item.Id, 'Chapter', imageIndex, 640);
+        if (version === detailLoadVersion) {
+          chapterImageMap.value[getChapterImageKey(chapter, index)] = imageUrl;
+        }
+      } catch {
+        // 单张章节图失败时保留占位图，不阻断其它章节及详情内容。
+      }
+    }),
+  );
+  if (version === detailLoadVersion) {
+    chapterImageLoading.value = false;
   }
 };
 
@@ -289,6 +348,7 @@ const loadMediaDetail = async (itemId: string) => {
       detailScrollRef.value.scrollTop = 0;
     }
     void loadDetailImages(detailResult, currentVersion);
+    void loadChapterImages(detailResult, currentVersion);
     void loadPersonImages(detailResult.People || [], currentVersion);
     void loadSimilarPosters(similarItems.value, currentVersion);
   } catch (error) {
@@ -327,13 +387,13 @@ const updatePlaybackPosition = (payload: { itemId: string; positionTicks: number
 
 const handleSimilarClick = (item: EmbyItem) => {
   // Avoid opening a similar item when mouse drag ends with a click event.
-  if (preventSimilarClick) return;
+  if (preventHorizontalItemClick) return;
   openSimilarDetail(item);
 };
 
 const handlePersonClick = (person: EmbyPerson) => {
   // 横向拖拽结束触发 click 时不进入人物详情，和类似影片列表保持一致。
-  if (preventSimilarClick || !person.Id) return;
+  if (preventHorizontalItemClick || !person.Id) return;
   emit('person-click', person, personImageMap.value[person.Id] || '');
 };
 
@@ -377,9 +437,9 @@ const stopHorizontalDrag = () => {
 
   target.classList.remove('dragging');
   if (horizontalDragState.moved) {
-    preventSimilarClick = true;
+    preventHorizontalItemClick = true;
     window.setTimeout(() => {
-      preventSimilarClick = false;
+      preventHorizontalItemClick = false;
     });
   }
 
@@ -499,6 +559,62 @@ onUnmounted(() => {
     </div>
 
     <div v-if="detailItem" class="detail-scroll">
+      <!-- 章节使用服务端生成的 Chapter 图片，点击后从该章节时间直接开始播放。 -->
+      <section v-if="chapters.length > 0" class="detail-section">
+        <div class="section-title">
+          <el-icon><VideoPlay /></el-icon>
+          <h3>章节</h3>
+          <span v-if="chapterImageLoading">加载中...</span>
+        </div>
+        <div class="horizontal-list-wrap">
+          <el-button
+            :icon="ArrowLeft"
+            class="horizontal-nav horizontal-nav-left"
+            circle
+            aria-label="向左滚动章节"
+            @click.stop="scrollHorizontalList($event, -1)"
+          />
+          <div
+            class="horizontal-list chapter-list"
+            @mousedown="startHorizontalDrag"
+            @mousemove="moveHorizontalDrag"
+            @mouseup="stopHorizontalDrag"
+            @mouseleave="stopHorizontalDrag"
+          >
+            <button
+              v-for="(chapter, index) in chapters"
+              :key="getChapterImageKey(chapter, index)"
+              class="chapter-card"
+              type="button"
+              :disabled="!canPlayDetail"
+              :title="`播放${getChapterName(chapter, index)}，从 ${formatPlaybackTime(chapter.StartPositionTicks || 0)} 开始`"
+              @click="openChapter(chapter)"
+            >
+              <span class="chapter-thumbnail">
+                <img
+                  v-if="chapterImageMap[getChapterImageKey(chapter, index)]"
+                  :src="chapterImageMap[getChapterImageKey(chapter, index)]"
+                  :alt="getChapterName(chapter, index)"
+                  loading="lazy"
+                />
+                <span v-else class="poster-placeholder"><el-icon><Picture /></el-icon></span>
+                <!-- 纯三角图标避免与圆形浮层叠成双圆圈。 -->
+                <span class="chapter-play" aria-hidden="true"><el-icon><CaretRight /></el-icon></span>
+              </span>
+              <strong>{{ getChapterName(chapter, index) }}</strong>
+              <span class="chapter-time">{{ formatPlaybackTime(chapter.StartPositionTicks || 0) }}</span>
+            </button>
+          </div>
+          <el-button
+            :icon="ArrowRight"
+            class="horizontal-nav horizontal-nav-right"
+            circle
+            aria-label="向右滚动章节"
+            @click.stop="scrollHorizontalList($event, 1)"
+          />
+        </div>
+      </section>
+
       <section v-if="artworkImageRefs.length > 0" class="detail-section">
         <div class="section-title">
           <el-icon><Picture /></el-icon>

@@ -86,6 +86,15 @@ export interface EmbyUserData {
   IsFavorite?: boolean;
 }
 
+// 章节字段与 Swagger 的 ChapterInfo 保持一致，章节索引用于请求对应缩略图。
+export interface EmbyChapter {
+  StartPositionTicks?: number;
+  Name?: string;
+  ImageTag?: string;
+  MarkerType?: string;
+  ChapterIndex?: number;
+}
+
 export interface EmbyItemDetail extends EmbyItem {
   Overview?: string;
   Genres?: string[];
@@ -97,6 +106,7 @@ export interface EmbyItemDetail extends EmbyItem {
   DateCreated?: string;
   PremiereDate?: string;
   UserData?: EmbyUserData;
+  Chapters?: EmbyChapter[];
 }
 
 // 详情图片引用同时描述缓存键和 Emby 图片接口参数。
