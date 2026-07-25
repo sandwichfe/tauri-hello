@@ -37,6 +37,10 @@ interface BifPreviewData {
   frames: BifPreviewFrame[];
 }
 
+interface ArtplayerStyleDocument extends Document {
+  __artplayerStyleSheet?: CSSStyleSheet;
+}
+
 const emit = defineEmits<{
   (event: 'progress-update', payload: { itemId: string; positionTicks: number; played?: boolean }): void;
 }>();
@@ -70,6 +74,17 @@ const normalizedServerUrl = () => {
 };
 
 const activeMediaSource = () => playbackItem.value?.MediaSources?.[0];
+
+const ensureArtplayerStyles = () => {
+  const styleDocument = document as ArtplayerStyleDocument;
+  if (styleDocument.__artplayerStyleSheet) return;
+
+  // 生产包的 CSP 会拦截 Artplayer 动态创建的 style 标签，改用 WebView 支持的构造样式表加载完整播放器样式。
+  const styleSheet = new CSSStyleSheet();
+  styleSheet.replaceSync(Artplayer.STYLE);
+  styleDocument.adoptedStyleSheets = [...styleDocument.adoptedStyleSheets, styleSheet];
+  styleDocument.__artplayerStyleSheet = styleSheet;
+};
 
 const createPlaySessionId = () =>
   typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -376,6 +391,7 @@ const initializePlayer = () => {
   const playbackUrl = buildPlaybackUrl();
   if (!container || !playbackUrl) return;
 
+  ensureArtplayerStyles();
   destroyPlayer();
   playbackErrorShown = false;
   artPlayer = new Artplayer({
