@@ -193,7 +193,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
           </div>
         </el-popover>
 
-        <el-popover v-model:visible="sortPopoverVisible" trigger="click" placement="bottom-start" width="260" popper-class="emby-query-popper" :teleported="false" :popper-options="{ strategy: 'fixed' }" :disabled="disabled">
+        <el-popover v-model:visible="sortPopoverVisible" trigger="click" placement="bottom-start" width="200" popper-class="emby-query-popper emby-sort-popper" :teleported="false" :popper-options="{ strategy: 'fixed' }" :disabled="disabled">
           <template #reference>
             <el-button class="query-pill" :disabled="disabled"><span class="query-pill-label">排序</span><el-icon><ArrowDown /></el-icon></el-button>
           </template>
@@ -230,7 +230,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
           </div>
         </el-popover>
 
-        <el-button class="query-reset-button" :disabled="disabled" @click="emit('reset-query')">重置</el-button>
+<!--        <el-button class="query-reset-button" :disabled="disabled" @click="emit('reset-query')">重置</el-button>-->
       </div>
       <!-- 媒体总数跟随筛选栏显示，并始终靠右对齐。 -->
       <span class="media-total">{{ mediaTotalText }}<template v-if="posterLoading">，海报加载中...</template></span>
@@ -438,6 +438,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
   box-sizing: border-box;
 }
 
+/* 排序弹层使用更紧凑的独立尺寸，避免继承筛选弹层的大面积留白。 */
+:global(.emby-query-popper.emby-sort-popper) {
+  padding: 8px;
+  border-radius: 8px;
+}
+
 .query-popover-panel {
   display: flex;
   flex-direction: column;
@@ -511,23 +517,30 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
   margin-left: 8px;
 }
 
-/* 排序菜单保持单列与稳定点击高度，选中状态沿用参考样式的中性背景。 */
+/* 排序菜单保持单列与稳定点击高度，文字左对齐便于快速扫描字段。 */
 .sort-option-list {
-  gap: 4px;
+  gap: 2px;
 }
 
 .query-option.sort-option {
   position: relative;
-  justify-content: center;
-  min-height: 44px;
-  padding: 8px 40px;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 4px 32px 4px 12px;
   border-color: transparent;
   font-size: 14px;
-  text-align: center;
+  text-align: left;
 }
 
-.query-option.sort-option:hover,
-.query-option.sort-option.active {
+.query-option.sort-option:hover {
+  border-color: transparent;
+  color: #1677d2;
+  background: #ffffff;
+}
+
+.query-option.sort-option.active,
+.query-option.sort-option.active:hover {
   border-color: transparent;
   color: #303133;
   background: #f0f2f5;
@@ -541,10 +554,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
 
 .query-option.sort-option .el-icon {
   position: absolute;
-  right: 14px;
+  right: 10px;
   margin-left: 0;
   color: #606266;
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .query-panel-number {
@@ -605,6 +618,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
 
   :global(.emby-query-popper) {
     width: calc(100vw - 24px) !important;
+  }
+
+  /* 排序菜单在窄屏也保持内容宽度，不跟随通用弹层铺满窗口。 */
+  :global(.emby-query-popper.emby-sort-popper) {
+    width: min(200px, calc(100vw - 24px)) !important;
   }
 }
 </style>
