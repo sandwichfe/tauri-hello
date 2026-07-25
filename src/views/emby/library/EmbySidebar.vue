@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Folder, User, VideoCamera } from '@element-plus/icons-vue';
-import type { EmbyItem } from './EmbyClient.types';
+import type { EmbyItem } from '../shared/EmbyClient.types';
 
 defineProps<{
   libraries: EmbyItem[];

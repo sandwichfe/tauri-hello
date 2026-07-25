@@ -10,7 +10,7 @@ import {
   readSavedEmbyLogin,
   saveEmbyLoginPreference,
   saveEmbySession,
-} from '../utils/embyAuth';
+} from '../../../utils/embyAuth';
 
 // Emby 登录接口返回结构，只声明登录页当前需要使用的字段。
 interface EmbyAuthResponse {

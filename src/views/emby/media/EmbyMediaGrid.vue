@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { MoreFilled, Picture, VideoCamera } from '@element-plus/icons-vue';
-import { getMediaQualityLabel, hasBackdropImage, hasPrimaryImage } from './EmbyClient.utils';
-import type { EmbyImageStyle, EmbyItem, EmbyMediaScrollMetrics } from './EmbyClient.types';
+import { getMediaQualityLabel, hasBackdropImage, hasPrimaryImage } from '../shared/EmbyClient.utils';
+import type { EmbyImageStyle, EmbyItem, EmbyMediaScrollMetrics } from '../shared/EmbyClient.types';
 
 const props = defineProps<{
   items: EmbyItem[];

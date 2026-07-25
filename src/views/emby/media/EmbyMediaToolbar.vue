@@ -9,8 +9,8 @@ import {
   SORT_BY_OPTIONS as sortByOptions,
   SORT_ORDER_OPTIONS as sortOrderOptions,
   VIDEO_TYPE_OPTIONS as videoTypeOptions,
-} from './EmbyClient.constants';
-import type { EmbyImageStyle } from './EmbyClient.types';
+} from '../shared/EmbyClient.constants';
+import type { EmbyImageStyle } from '../shared/EmbyClient.types';
 
 const props = defineProps<{
   title: string;

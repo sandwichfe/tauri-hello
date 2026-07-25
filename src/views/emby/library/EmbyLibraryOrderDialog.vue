@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, Folder } from '@element-plus/icons-vue';
-import type { EmbyItem } from './EmbyClient.types';
+import type { EmbyItem } from '../shared/EmbyClient.types';
 
 const props = defineProps<{
   visible: boolean;

@@ -2,21 +2,21 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
-import EmbyLogin from './EmbyLogin.vue';
-import EmbyFavoritePeople from './EmbyFavoritePeople.vue';
-import EmbyMediaDetail from './EmbyMediaDetail.vue';
-import EmbyMediaGrid from './EmbyMediaGrid.vue';
-import EmbyMediaToolbar from './EmbyMediaToolbar.vue';
-import EmbyPersonDetail from './EmbyPersonDetail.vue';
-import EmbySidebar from './EmbySidebar.vue';
-import EmbyPlayer from '../components/EmbyPlayer.vue';
+import EmbyLogin from './auth/EmbyLogin.vue';
+import EmbyFavoritePeople from './people/EmbyFavoritePeople.vue';
+import EmbyMediaDetail from './media/EmbyMediaDetail.vue';
+import EmbyMediaGrid from './media/EmbyMediaGrid.vue';
+import EmbyMediaToolbar from './media/EmbyMediaToolbar.vue';
+import EmbyPersonDetail from './people/EmbyPersonDetail.vue';
+import EmbySidebar from './library/EmbySidebar.vue';
+import EmbyPlayer from '../../components/EmbyPlayer.vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   clearSavedEmbySession,
   defaultEmbyServerUrl,
   normalizeEmbyServerUrl,
   readSavedEmbySession,
-} from '../utils/embyAuth';
+} from '../../utils/embyAuth';
 import {
   DEFAULT_SORT_BY,
   DEFAULT_SORT_ORDER,
@@ -25,25 +25,25 @@ import {
   IMAGE_STYLE_OPTIONS as imageStyleOptions,
   SORT_BY_OPTIONS as sortByOptions,
   SORT_ORDER_OPTIONS as sortOrderOptions,
-} from './EmbyClient.constants';
+} from './shared/EmbyClient.constants';
 import {
   cacheEmbyImage,
   getEmbyLibraries,
   getEmbyLibraryItems,
   setEmbyItemFavorite,
-} from './EmbyClient.api';
+} from './shared/EmbyClient.api';
 import {
   readEmbyImageStylePreference,
   readEmbySortPreference,
   writeEmbyImageStylePreference,
   writeEmbySortPreference,
-} from './EmbyClient.preferences';
+} from './shared/EmbyClient.preferences';
 import {
   getErrorText,
   getRouteParam,
   hasBackdropImage,
   hasPrimaryImage,
-} from './EmbyClient.utils';
+} from './shared/EmbyClient.utils';
 import type {
   EmbyImageStyle,
   EmbyItem,
@@ -52,7 +52,7 @@ import type {
   EmbyPerson,
   EmbyPlayerExpose,
   EmbyRoutePersonInfo,
-} from './EmbyClient.types';
+} from './shared/EmbyClient.types';
 
 const serverUrl = ref(defaultEmbyServerUrl);
 const accessToken = ref('');

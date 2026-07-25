@@ -1,6 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
-import MainView from '../views/MainView.vue';
-import EmbyClient from '../views/EmbyClient.vue';
+import MainView from '../views/layout/MainView.vue';
+import EmbyClient from '../views/emby/EmbyClient.vue';
 
 const routes = [
   {

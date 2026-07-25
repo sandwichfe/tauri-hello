@@ -20,8 +20,8 @@ import {
   VideoCamera,
   VideoPlay,
 } from '@element-plus/icons-vue';
-import EmbyPlayer from '../components/EmbyPlayer.vue';
-import ImagePreview from '../components/ImagePreview.vue';
+import EmbyPlayer from '../../../components/EmbyPlayer.vue';
+import ImagePreview from '../../../components/ImagePreview.vue';
 import {
   buildDetailImageRefs,
   formatDateTime,

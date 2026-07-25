@@ -3,10 +3,10 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import { Picture, User } from '@element-plus/icons-vue';
-import { cacheEmbyImage, getEmbyLibraryItems, setEmbyItemFavorite } from './EmbyClient.api';
-import { EMBY_PAGE_SIZE } from './EmbyClient.constants';
-import { getErrorText, hasPrimaryImage } from './EmbyClient.utils';
-import type { EmbyItem, EmbyPerson } from './EmbyClient.types';
+import { cacheEmbyImage, getEmbyLibraryItems, setEmbyItemFavorite } from '../shared/EmbyClient.api';
+import { EMBY_PAGE_SIZE } from '../shared/EmbyClient.constants';
+import { getErrorText, hasPrimaryImage } from '../shared/EmbyClient.utils';
+import type { EmbyItem, EmbyPerson } from '../shared/EmbyClient.types';
 
 // 收藏演员页复用 Emby 登录上下文，列表和人物详情仍处于同一个客户端布局中。
 const props = defineProps<{
