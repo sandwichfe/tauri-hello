@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ArrowDown, Check, Search, User } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Check, Search, User } from '@element-plus/icons-vue';
 import {
   IMAGE_STYLE_OPTIONS as imageStyleOptions,
   MEDIA_MARK_OPTIONS as mediaMarkOptions,
   MEDIA_STATUS_OPTIONS as mediaStatusOptions,
   MEDIA_TYPE_OPTIONS as mediaTypeOptions,
   SORT_BY_OPTIONS as sortByOptions,
-  SORT_ORDER_OPTIONS as sortOrderOptions,
   VIDEO_TYPE_OPTIONS as videoTypeOptions,
 } from '../shared/EmbyClient.constants';
 import type { EmbyImageStyle } from '../shared/EmbyClient.types';
@@ -40,8 +39,7 @@ const emit = defineEmits<{
   (event: 'update-media-mark', value: string): void;
   (event: 'update-video-type', value: string): void;
   (event: 'update-production-year'): void;
-  (event: 'update-sort-by', value: string): void;
-  (event: 'update-sort-order', value: string): void;
+  (event: 'update-sort', sortBy: string, sortOrder: string): void;
   (event: 'update-image-style', value: string): void;
   (event: 'reset-query'): void;
 }>();
@@ -98,6 +96,14 @@ const resetSearch = () => {
 const selectImageStyle = (value: string) => {
   layoutPopoverVisible.value = false;
   emit('update-image-style', value);
+};
+
+// 切换排序字段时默认使用升序；再次点击当前字段时在升序和降序之间切换。
+const selectSortOption = (value: string) => {
+  const nextSortOrder = props.sortBy === value && props.sortOrder === 'Ascending'
+    ? 'Descending'
+    : 'Ascending';
+  emit('update-sort', value, nextSortOrder);
 };
 
 onMounted(() => document.addEventListener('pointerdown', handleDocumentPointerDown, true));
@@ -165,14 +171,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
           </template>
           <div class="query-popover-panel">
             <div class="query-group">
-              <div class="query-group-title">类型</div>
-              <div class="query-option-grid">
-                <button v-for="option in mediaTypeOptions" :key="option.value" :class="['query-option', { active: mediaTypeFilter === option.value }]" :disabled="disabled" type="button" @click="emit('update-media-type', option.value)">
-                  <span>{{ option.label }}</span><el-icon v-if="mediaTypeFilter === option.value"><Check /></el-icon>
-                </button>
-              </div>
-            </div>
-            <div class="query-group">
               <div class="query-group-title">播放状态</div>
               <div class="query-option-grid">
                 <button v-for="option in mediaStatusOptions" :key="option.value" :class="['query-option', { active: mediaStatusFilter === option.value }]" :disabled="disabled" type="button" @click="emit('update-media-status', option.value)">
@@ -189,41 +187,33 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
               </div>
             </div>
             <div class="query-group">
-              <div class="query-group-title">视频类型</div>
-              <div class="query-option-grid">
-                <button v-for="option in videoTypeOptions" :key="option.value" :class="['query-option', { active: videoTypeFilter === option.value }]" :disabled="disabled" type="button" @click="emit('update-video-type', option.value)">
-                  <span>{{ option.label }}</span><el-icon v-if="videoTypeFilter === option.value"><Check /></el-icon>
-                </button>
-              </div>
-            </div>
-            <div class="query-group">
               <div class="query-group-title">发行年份</div>
               <el-input-number v-model="productionYearModel" class="query-panel-number" placeholder="年份" controls-position="right" :min="1900" :max="2100" :disabled="disabled" @change="emit('update-production-year')" />
             </div>
           </div>
         </el-popover>
 
-        <el-popover v-model:visible="sortPopoverVisible" trigger="click" placement="bottom-start" width="460" popper-class="emby-query-popper" :teleported="false" :popper-options="{ strategy: 'fixed' }" :disabled="disabled">
+        <el-popover v-model:visible="sortPopoverVisible" trigger="click" placement="bottom-start" width="260" popper-class="emby-query-popper" :teleported="false" :popper-options="{ strategy: 'fixed' }" :disabled="disabled">
           <template #reference>
             <el-button class="query-pill" :disabled="disabled"><span class="query-pill-label">排序</span><el-icon><ArrowDown /></el-icon></el-button>
           </template>
-          <div class="query-popover-panel">
-            <div class="query-group">
-              <div class="query-group-title">排序字段</div>
-              <div class="query-option-grid sort-option-grid">
-                <button v-for="option in sortByOptions" :key="option.value" :class="['query-option', { active: sortBy === option.value }]" :disabled="disabled" type="button" @click="emit('update-sort-by', option.value)">
-                  <span>{{ option.label }}</span><el-icon v-if="sortBy === option.value"><Check /></el-icon>
-                </button>
-              </div>
-            </div>
-            <div class="query-group">
-              <div class="query-group-title">顺序</div>
-              <div class="query-option-grid compact-option-grid">
-                <button v-for="option in sortOrderOptions" :key="option.value" :class="['query-option', { active: sortOrder === option.value }]" :disabled="disabled" type="button" @click="emit('update-sort-order', option.value)">
-                  <span>{{ option.label }}</span><el-icon v-if="sortOrder === option.value"><Check /></el-icon>
-                </button>
-              </div>
-            </div>
+          <!-- 排序字段纵向排列，选中项右侧箭头同时表达当前升降序状态。 -->
+          <div class="query-popover-panel sort-option-list">
+            <button
+              v-for="option in sortByOptions"
+              :key="option.value"
+              :class="['query-option', 'sort-option', { active: sortBy === option.value }]"
+              :disabled="disabled"
+              :aria-pressed="sortBy === option.value"
+              type="button"
+              @click="selectSortOption(option.value)"
+            >
+              <span>{{ option.label }}</span>
+              <el-icon v-if="sortBy === option.value" aria-hidden="true">
+                <ArrowUp v-if="sortOrder === 'Ascending'" />
+                <ArrowDown v-else />
+              </el-icon>
+            </button>
           </div>
         </el-popover>
 
@@ -475,10 +465,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
   gap: 8px;
 }
 
-.sort-option-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
 .compact-option-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -523,6 +509,42 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
 .query-option .el-icon {
   flex-shrink: 0;
   margin-left: 8px;
+}
+
+/* 排序菜单保持单列与稳定点击高度，选中状态沿用参考样式的中性背景。 */
+.sort-option-list {
+  gap: 4px;
+}
+
+.query-option.sort-option {
+  position: relative;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 40px;
+  border-color: transparent;
+  font-size: 14px;
+  text-align: center;
+}
+
+.query-option.sort-option:hover,
+.query-option.sort-option.active {
+  border-color: transparent;
+  color: #303133;
+  background: #f0f2f5;
+}
+
+.query-option.sort-option:focus-visible {
+  border-color: #409eff;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(64, 158, 255, 0.18);
+}
+
+.query-option.sort-option .el-icon {
+  position: absolute;
+  right: 14px;
+  margin-left: 0;
+  color: #606266;
+  font-size: 18px;
 }
 
 .query-panel-number {

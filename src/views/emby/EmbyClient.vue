@@ -430,17 +430,12 @@ const handleProductionYearChange = async () => {
   await reloadMediaByQuery();
 };
 
-const updateSortBy = async (value: string) => {
-  if (sortBy.value === value) return;
+// 排序字段与方向一次更新，避免切换字段时重复发起媒体列表请求。
+const updateSort = async (value: string, order: string) => {
+  if (sortBy.value === value && sortOrder.value === order) return;
 
   sortBy.value = value;
-  await reloadMediaByQuery();
-};
-
-const updateSortOrder = async (value: string) => {
-  if (sortOrder.value === value) return;
-
-  sortOrder.value = value;
+  sortOrder.value = order;
   await reloadMediaByQuery();
 };
 
@@ -722,8 +717,7 @@ watch(
             @update-media-mark="updateMediaMarkFilter"
             @update-video-type="updateVideoTypeFilter"
             @update-production-year="handleProductionYearChange"
-            @update-sort-by="updateSortBy"
-            @update-sort-order="updateSortOrder"
+            @update-sort="updateSort"
             @update-image-style="applyImageStyle"
             @reset-query="resetMediaQuery"
           />
