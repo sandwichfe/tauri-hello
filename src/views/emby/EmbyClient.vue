@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_SORT_BY,
   DEFAULT_SORT_ORDER,
+  DEFAULT_IMAGE_STYLE,
   EMBY_PAGE_SIZE as pageSize,
   FAVORITES_LIBRARY_ID as favoritesLibraryId,
   IMAGE_STYLE_OPTIONS as imageStyleOptions,
@@ -95,7 +96,8 @@ const searchKeyword = ref('');
 const productionYearFilter = ref<number>();
 const sortBy = ref(DEFAULT_SORT_BY);
 const sortOrder = ref(DEFAULT_SORT_ORDER);
-const imageStyle = ref<EmbyImageStyle>('poster');
+// 无本地布局偏好时，媒体列表默认使用背景图展示。
+const imageStyle = ref<EmbyImageStyle>(DEFAULT_IMAGE_STYLE);
 
 const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
 const isEmbyRoute = computed(() => route.path.startsWith('/emby'));

@@ -6,8 +6,11 @@ export const FAVORITES_LIBRARY_ID = '__favorites__';
 export const EMBY_PAGE_SIZE = 100;
 export const EMBY_SORT_STORAGE_KEY = 'emby-client-sort';
 export const EMBY_IMAGE_STYLE_STORAGE_KEY = 'emby-client-image-style';
-export const DEFAULT_SORT_BY = 'SortName';
-export const DEFAULT_SORT_ORDER = 'Ascending';
+// 媒体列表首次打开或重置查询时，默认按发行日期降序展示最新内容。
+export const DEFAULT_SORT_BY = 'PremiereDate';
+export const DEFAULT_SORT_ORDER = 'Descending';
+// 媒体列表无本地布局偏好时，默认使用背景图布局。
+export const DEFAULT_IMAGE_STYLE = 'backdrop';
 
 // 筛选、排序和图片样式选项只描述前端可提交给 Emby 接口的值。
 export const MEDIA_TYPE_OPTIONS: EmbyClientOption[] = [
