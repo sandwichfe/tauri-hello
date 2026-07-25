@@ -180,7 +180,7 @@ restoreSavedLogin();
           :disabled="loginLoading"
           @click="handleLogin"
         >
-          登录 Emby
+          登录
         </el-button>
       </div>
       <p v-if="errorMessage" class="error-text" role="alert" aria-live="assertive">{{ errorMessage }}</p>
