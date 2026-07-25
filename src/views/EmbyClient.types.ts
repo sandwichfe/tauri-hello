@@ -1,4 +1,4 @@
-// Emby 媒体库与媒体项结构，只保留列表展示需要的字段。
+// Emby 媒体库、媒体和人物条目共用基础图片字段。
 export interface EmbyImageTags {
   Primary?: string;
   Art?: string;
@@ -13,7 +13,7 @@ export interface EmbyUserData {
   IsFavorite?: boolean;
 }
 
-// 列表媒体项保留展示、筛选和详情跳转所需字段。
+// 通用列表条目保留媒体或人物展示、筛选和详情跳转所需字段。
 export interface EmbyItem {
   Id: string;
   Name: string;
@@ -45,7 +45,7 @@ export interface EmbyAuthRequest extends Record<string, unknown> {
   accessToken: string;
 }
 
-// 媒体列表查询参数与 Rust 命令保持同名，避免调用层重复拼装参数。
+// 通用 Items 列表查询参数与 Rust 命令保持同名，避免调用层重复拼装参数。
 export interface EmbyLibraryItemsRequest extends EmbyAuthRequest {
   libraryId: string;
   favoriteOnly: boolean;

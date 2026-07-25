@@ -1,6 +1,6 @@
 import type { EmbyClientOption } from './EmbyClient.types';
 
-// Use a local sentinel so the favorites view can share the existing list and paging state.
+// 喜欢的影片使用本地哨兵值，以便复用现有媒体列表和分页状态。
 export const FAVORITES_LIBRARY_ID = '__favorites__';
 // 列表分页和本地偏好设置使用的固定键值集中维护，避免散落在页面逻辑中。
 export const EMBY_PAGE_SIZE = 100;

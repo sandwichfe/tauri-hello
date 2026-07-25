@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { Folder, Star } from '@element-plus/icons-vue';
+import { Folder, User, VideoCamera } from '@element-plus/icons-vue';
 import type { EmbyItem } from './EmbyClient.types';
 
 defineProps<{
   libraries: EmbyItem[];
   activeLibraryId: string;
-  favoritesActive: boolean;
+  favoriteMoviesActive: boolean;
+  favoritePeopleActive: boolean;
   loading: boolean;
 }>();
 
 const emit = defineEmits<{
   (event: 'select-library', libraryId: string): void;
-  (event: 'select-favorites'): void;
+  (event: 'select-favorite-movies'): void;
+  (event: 'select-favorite-people'): void;
 }>();
 </script>
 
@@ -37,16 +39,28 @@ const emit = defineEmits<{
       </button>
     </template>
 
-    <!-- Favorites stays at the bottom of the media-library navigation and queries all visible libraries. -->
-    <button
-      :class="['library-button', { active: favoritesActive }]"
-      type="button"
-      :disabled="loading"
-      @click="emit('select-favorites')"
-    >
-      <el-icon><Star /></el-icon>
-      <span class="library-name">我喜欢的</span>
-    </button>
+    <!-- “我喜欢的”使用独立分组，与上方媒体库导航保持清晰层级。 -->
+    <div class="favorites-section">
+      <div class="favorites-title">我喜欢的</div>
+      <button
+        :class="['library-button', { active: favoriteMoviesActive }]"
+        type="button"
+        :disabled="loading"
+        @click="emit('select-favorite-movies')"
+      >
+        <el-icon><VideoCamera /></el-icon>
+        <span class="library-name">影片</span>
+      </button>
+      <button
+        :class="['library-button', { active: favoritePeopleActive }]"
+        type="button"
+        :disabled="loading"
+        @click="emit('select-favorite-people')"
+      >
+        <el-icon><User /></el-icon>
+        <span class="library-name">演员</span>
+      </button>
+    </div>
   </aside>
 </template>
 
@@ -76,6 +90,19 @@ const emit = defineEmits<{
   padding: 12px 8px;
   font-size: 13px;
   color: #909399;
+}
+
+.favorites-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #dcdfe6;
+}
+
+.favorites-title {
+  padding: 0 10px 8px;
+  color: #606266;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .library-button {

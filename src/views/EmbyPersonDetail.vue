@@ -12,7 +12,7 @@ import {
   VideoCamera,
 } from '@element-plus/icons-vue';
 
-// 人物详情复用 Emby 登录上下文，只负责展示人物资料和关联影片。
+// 人物详情复用 Emby 登录上下文，负责展示人物资料、关联影片和当前用户的收藏状态。
 const props = defineProps<{
   serverUrl: string;
   userId: string;
@@ -54,6 +54,11 @@ interface EmbyStudio {
   Name?: string;
 }
 
+// 人物详情只读取用户数据中的收藏状态。
+interface EmbyUserData {
+  IsFavorite?: boolean;
+}
+
 interface EmbyPersonDetail {
   Id: string;
   Name?: string;
@@ -72,6 +77,7 @@ interface EmbyPersonDetail {
   ImageTags?: {
     Primary?: string;
   };
+  UserData?: EmbyUserData;
 }
 
 const personDetail = ref<EmbyPersonDetail | null>(null);
@@ -83,6 +89,8 @@ const detailScrollRef = ref<HTMLElement | null>(null);
 const detailLoading = ref(false);
 const itemsLoading = ref(false);
 const posterLoading = ref(false);
+// 收藏请求进行中时锁定按钮，避免连续点击产生相互覆盖的状态更新。
+const favoriteUpdating = ref(false);
 const errorMessage = ref('');
 let personLoadVersion = 0;
 
@@ -166,6 +174,7 @@ const resetPersonState = () => {
   detailLoading.value = false;
   itemsLoading.value = false;
   posterLoading.value = false;
+  favoriteUpdating.value = false;
   errorMessage.value = '';
 };
 
@@ -290,6 +299,32 @@ const openMedia = (item: EmbyItem) => {
   emit('open-media', item, posterMap.value[item.Id] || '');
 };
 
+// 人物收藏复用媒体详情的 Emby 用户偏好命令，并立即同步当前页面状态。
+const toggleFavorite = async () => {
+  const person = personDetail.value;
+  if (!person?.Id || favoriteUpdating.value) return;
+
+  const nextFavorite = !person.UserData?.IsFavorite;
+  favoriteUpdating.value = true;
+  try {
+    const userData = await invoke<EmbyUserData>('emby_set_item_favorite', {
+      serverUrl: normalizedServerUrl(),
+      userId: props.userId,
+      itemId: person.Id,
+      accessToken: props.accessToken,
+      isFavorite: nextFavorite,
+    });
+    person.UserData = {
+      ...person.UserData,
+      IsFavorite: userData.IsFavorite ?? nextFavorite,
+    };
+  } catch (error) {
+    ElMessage.error(`收藏状态更新失败：${getErrorText(error)}`);
+  } finally {
+    favoriteUpdating.value = false;
+  }
+};
+
 watch(
   () => props.personId,
   () => {
@@ -306,13 +341,17 @@ onUnmounted(() => {
 
 <template>
   <div ref="detailScrollRef" class="person-view">
-    <el-button
-      :icon="ArrowLeft"
-      class="person-back"
-      circle
-      aria-label="返回"
-      @click="emit('back')"
-    />
+    <!-- 独立吸顶头部避免返回入口随人物详情内容滚出可视区域。 -->
+    <header class="person-header">
+      <el-button
+        :icon="ArrowLeft"
+        class="person-back"
+        circle
+        aria-label="返回媒体列表"
+        @click="emit('back')"
+      />
+      <span class="person-header-title" :title="displayName">{{ displayName }}</span>
+    </header>
 
     <div v-if="detailLoading" class="person-state">人物详情加载中...</div>
     <div v-else-if="errorMessage" class="person-state person-error">{{ errorMessage }}</div>
@@ -327,6 +366,22 @@ onUnmounted(() => {
           <h1>{{ displayName }}</h1>
           <div v-if="infoRows.length" class="person-facts">
             <span v-for="row in infoRows" :key="row.label">{{ row.label }}：{{ row.value }}</span>
+          </div>
+          <div v-if="personDetail" class="person-actions">
+            <button
+              :class="['favorite-button', { active: personDetail.UserData?.IsFavorite }]"
+              type="button"
+              :disabled="favoriteUpdating"
+              :aria-label="personDetail.UserData?.IsFavorite ? `取消收藏 ${displayName}` : `收藏 ${displayName}`"
+              :aria-pressed="Boolean(personDetail.UserData?.IsFavorite)"
+              :title="personDetail.UserData?.IsFavorite ? '取消收藏' : '收藏'"
+              @click="toggleFavorite"
+            >
+              <!-- 使用与影片详情一致的描边心形图标，收藏后填充主题色。 -->
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z" />
+              </svg>
+            </button>
           </div>
           <p v-if="personDetail?.Overview" class="person-overview">{{ personDetail.Overview }}</p>
         </div>
@@ -410,18 +465,40 @@ onUnmounted(() => {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto; /* 人物详情页独立滚动，避免影响媒体库侧栏布局。 */
-  padding: 76px 34px 34px;
+  padding: 0 34px 34px;
   box-sizing: border-box;
   color: #1f2937;
   background: #fff;
 }
 
-.person-back {
+.person-header {
   position: sticky;
-  top: 18px;
-  z-index: 2;
-  margin-top: -58px;
-  margin-bottom: 14px;
+  top: 0;
+  z-index: 10;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 -34px 24px;
+  padding: 0 34px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #ebeef5;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.person-header-title {
+  min-width: 0;
+  overflow: hidden;
+  color: #111827;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-back {
+  flex: 0 0 auto;
   box-shadow: 0 6px 18px rgba(31, 41, 55, 0.12);
 }
 
@@ -496,6 +573,67 @@ onUnmounted(() => {
 
 .person-facts span {
   min-height: 22px;
+}
+
+.person-actions {
+  display: flex;
+  align-items: center;
+  margin-top: 20px;
+}
+
+/* 收藏按钮沿用影片详情的尺寸、状态色和键盘焦点反馈。 */
+.favorite-button {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 0;
+  border: 1px solid rgba(144, 147, 153, 0.28);
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 6px 16px rgba(31, 41, 55, 0.1);
+  color: #4b5563;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+}
+
+.favorite-button svg {
+  width: 21px;
+  height: 21px;
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.favorite-button:not(:disabled):hover,
+.favorite-button:not(:disabled):focus-visible,
+.favorite-button.active {
+  border-color: #f56c6c;
+  color: #f04444;
+}
+
+.favorite-button:not(:disabled):hover {
+  background: #fff7f7;
+  box-shadow: 0 8px 20px rgba(245, 108, 108, 0.16);
+}
+
+.favorite-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.18);
+}
+
+.favorite-button.active svg {
+  fill: currentColor;
+}
+
+.favorite-button:disabled {
+  cursor: wait;
+  opacity: 0.58;
+  box-shadow: none;
 }
 
 .person-overview {
@@ -635,7 +773,12 @@ onUnmounted(() => {
 
 @media (max-width: 720px) {
   .person-view {
-    padding: 70px 18px 24px;
+    padding: 0 18px 24px;
+  }
+
+  .person-header {
+    margin: 0 -18px 20px;
+    padding: 0 18px;
   }
 
   .person-hero {

@@ -103,6 +103,8 @@ pub async fn emby_get_library_items(
         Some("Movie") => "Movie",
         Some("Series") => "Series",
         Some("Video") => "Video",
+        // 收藏演员列表复用通用 Items 查询，只额外放行 Emby 的 Person 类型。
+        Some("Person") => "Person",
         _ => "Movie,Series,Video",
     };
 

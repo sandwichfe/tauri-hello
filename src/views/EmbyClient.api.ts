@@ -13,6 +13,7 @@ export const getEmbyLibraries = (params: EmbyAuthRequest) => (
   invoke<EmbyListResponse>('emby_get_libraries', params)
 );
 
+// 通用 Items 查询同时供媒体库、喜欢的影片和喜欢的演员列表使用。
 export const getEmbyLibraryItems = (params: EmbyLibraryItemsRequest) => (
   invoke<EmbyListResponse>('emby_get_library_items', params)
 );

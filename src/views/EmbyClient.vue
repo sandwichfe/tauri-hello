@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import EmbyLogin from './EmbyLogin.vue';
+import EmbyFavoritePeople from './EmbyFavoritePeople.vue';
 import EmbyMediaDetail from './EmbyMediaDetail.vue';
 import EmbyMediaGrid from './EmbyMediaGrid.vue';
 import EmbyMediaToolbar from './EmbyMediaToolbar.vue';
@@ -93,9 +94,14 @@ const imageStyle = ref<EmbyImageStyle>('poster');
 const isLoggedIn = computed(() => Boolean(accessToken.value && userId.value));
 const isEmbyRoute = computed(() => route.path.startsWith('/emby'));
 const isEmbyLoginRoute = computed(() => route.name === 'emby-login');
+const isFavoritePeopleView = computed(() => route.name === 'emby-favorite-people');
+const isFavoritePeopleContext = computed(() => (
+  isFavoritePeopleView.value
+  || (route.name === 'emby-person' && route.query.from === 'favorite-people')
+));
 const isFavoritesView = computed(() => activeLibraryId.value === favoritesLibraryId);
 const activeLibrary = computed(() => libraries.value.find((item) => item.Id === activeLibraryId.value));
-const activeListTitle = computed(() => (isFavoritesView.value ? '我喜欢的' : activeLibrary.value?.Name || '媒体列表'));
+const activeListTitle = computed(() => (isFavoritesView.value ? '喜欢的影片' : activeLibrary.value?.Name || '媒体列表'));
 const hasMoreMedia = computed(() => mediaItems.value.length < mediaTotalCount.value);
 const mediaQueryDisabled = computed(() => itemLoading.value || pageLoading.value || !activeLibraryId.value);
 const mediaTotalText = computed(() => {
@@ -112,11 +118,18 @@ const routePosterUrl = computed(() => {
   return routePosterMap.value[routeItemId.value] || posterMap.value[routeItemId.value] || '';
 });
 const isEmbyDetailRoute = computed(() => route.name === 'emby-media' || route.name === 'emby-person');
+const isEmbyListSubpage = computed(() => isEmbyDetailRoute.value || isFavoritePeopleView.value);
 
 // 详情页的返回交给路由历史处理；直接打开详情页时退回 Emby 列表。
 const backToPreviousRoute = () => {
   if (window.history.state?.back) {
     router.back();
+    return;
+  }
+
+  // 直接刷新收藏演员详情时没有历史记录，使用来源参数回到对应列表。
+  if (route.name === 'emby-person' && route.query.from === 'favorite-people') {
+    void router.push({ name: 'emby-favorite-people' });
     return;
   }
 
@@ -252,13 +265,13 @@ const loadLibraries = async () => {
 
 const selectLibrary = async (libraryId: string, navigateToList = true) => {
   if (!libraryId || (activeLibraryId.value === libraryId && mediaItems.value.length > 0)) {
-    if (libraryId && navigateToList && isEmbyDetailRoute.value) {
+    if (libraryId && navigateToList && isEmbyListSubpage.value) {
       await router.push({ name: 'emby' });
     }
     return;
   }
 
-  if (navigateToList && isEmbyDetailRoute.value) {
+  if (navigateToList && isEmbyListSubpage.value) {
     await router.push({ name: 'emby' });
   }
 
@@ -272,21 +285,21 @@ const selectLibrary = async (libraryId: string, navigateToList = true) => {
   await loadMediaPage(true);
 };
 
-// Load the cross-library favorites view through the same list pipeline used by a normal media library.
+// 喜欢的影片跨媒体库查询，并复用普通媒体库的列表与分页流程。
 const selectFavorites = async (navigateToList = true) => {
   if (activeLibraryId.value === favoritesLibraryId && mediaItems.value.length > 0) {
-    if (navigateToList && isEmbyDetailRoute.value) {
+    if (navigateToList && isEmbyListSubpage.value) {
       await router.push({ name: 'emby' });
     }
     return;
   }
 
-  if (navigateToList && isEmbyDetailRoute.value) {
+  if (navigateToList && isEmbyListSubpage.value) {
     await router.push({ name: 'emby' });
   }
 
   activeLibraryId.value = favoritesLibraryId;
-  // The favorites source already applies IsFavorite server-side, so clear the duplicate UI filter.
+  // 收藏数据源已在服务端应用 IsFavorite，清空重复的界面筛选条件。
   mediaMarkFilter.value = '';
   resetMediaState();
   resetDetailState();
@@ -490,7 +503,7 @@ const toggleFavorite = async (item: EmbyItem) => {
       IsFavorite: userData.IsFavorite ?? nextFavorite,
     };
     if (!nextFavorite && isFavoritesView.value) {
-      // Keep the favorites list truthful immediately after the user removes an item.
+      // 取消收藏后立即移除影片，让当前列表与服务端状态保持一致。
       mediaItems.value = mediaItems.value.filter((mediaItem) => mediaItem.Id !== item.Id);
       mediaTotalCount.value = Math.max(0, mediaTotalCount.value - 1);
       delete posterMap.value[item.Id];
@@ -519,8 +532,29 @@ const openPersonDetail = (person: EmbyPerson, posterUrl?: string) => {
   void router.push({ name: 'emby-person', params: { personId: person.Id } });
 };
 
+// 收藏演员详情携带列表来源，详情页和侧栏都能保持正确的返回上下文。
+const openFavoritePersonDetail = (person: EmbyPerson, posterUrl?: string) => {
+  if (!person.Id) return;
+
+  routePersonMap.value[person.Id] = {
+    name: person.Name || '',
+    posterUrl: posterUrl || '',
+  };
+  void router.push({
+    name: 'emby-person',
+    params: { personId: person.Id },
+    query: { from: 'favorite-people' },
+  });
+};
+
 const closePersonDetail = () => {
   backToPreviousRoute();
+};
+
+// 收藏演员使用独立子路由，刷新页面后仍能恢复到演员列表。
+const selectFavoritePeople = async () => {
+  if (isFavoritePeopleView.value) return;
+  await router.push({ name: 'emby-favorite-people' });
 };
 
 const openMediaFromPerson = (item: EmbyItem, posterUrl?: string) => {
@@ -651,16 +685,18 @@ watch(
     <div v-else-if="isLoggedIn" class="emby-layout">
       <EmbySidebar
         :libraries="libraries"
-        :active-library-id="activeLibraryId"
-        :favorites-active="isFavoritesView"
+        :active-library-id="isFavoritePeopleContext ? '' : activeLibraryId"
+        :favorite-movies-active="isFavoritesView && !isFavoritePeopleContext"
+        :favorite-people-active="isFavoritePeopleContext"
         :loading="libraryLoading"
         @select-library="selectLibrary"
-        @select-favorites="selectFavorites"
+        @select-favorite-movies="selectFavorites"
+        @select-favorite-people="selectFavoritePeople"
       />
 
       <main class="emby-main">
         <!-- 列表进入详情时只隐藏不销毁，保留已加载数据、海报节点和滚动位置。 -->
-        <section v-show="!routeItemId && !routePersonId" class="media-list-pane">
+        <section v-show="!routeItemId && !routePersonId && !isFavoritePeopleView" class="media-list-pane">
           <EmbyMediaToolbar
             :title="activeListTitle"
             :current-user-name="currentUserName"
@@ -708,8 +744,16 @@ watch(
           />
         </section>
 
+        <EmbyFavoritePeople
+          v-if="isFavoritePeopleView"
+          :server-url="normalizedServerUrl()"
+          :user-id="userId"
+          :access-token="accessToken"
+          @open-person="openFavoritePersonDetail"
+        />
+
         <EmbyPersonDetail
-          v-if="routePersonId"
+          v-else-if="routePersonId"
           :server-url="normalizedServerUrl()"
           :user-id="userId"
           :access-token="accessToken"

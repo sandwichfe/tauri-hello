@@ -58,6 +58,12 @@ const routes = [
         meta: { title: 'Emby' }
       },
       {
+        path: 'emby/favorites/people',
+        name: 'emby-favorite-people',
+        component: EmbyClient,
+        meta: { title: 'Emby' }
+      },
+      {
         path: 'settings',
         name: 'settings',
         component: SettingsView,
