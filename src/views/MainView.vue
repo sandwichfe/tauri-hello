@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
-import { useNavigationStore } from '../stores/navigation';
 
 const route = useRoute();
-const navigationStore = useNavigationStore();
-
 // Keep the title driven by route meta so the shell stays decoupled from feature pages.
 const currentTitle = computed(() => String(route.meta.title || '工具箱'));
 </script>
@@ -17,29 +14,6 @@ const currentTitle = computed(() => String(route.meta.title || '工具箱'));
     </el-header>
 
     <el-container class="app-body">
-      <el-aside class="app-sidebar" width="56px">
-        <nav class="app-nav" aria-label="Main modules">
-          <el-tooltip
-            v-for="item in navigationStore.visibleNavItems"
-            :key="item.path"
-            :content="item.label"
-            placement="right"
-            :show-after="200"
-            :hide-after="0"
-          >
-            <RouterLink
-              :to="item.path"
-              class="app-nav-item"
-              :class="{ 'is-active': route.path === item.path }"
-              :aria-label="item.label"
-            >
-              <el-icon>
-                <component :is="item.icon" />
-              </el-icon>
-            </RouterLink>
-          </el-tooltip>
-        </nav>
-      </el-aside>
 
       <el-main class="app-main">
         <RouterView />
